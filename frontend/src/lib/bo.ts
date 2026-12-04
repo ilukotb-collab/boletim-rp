@@ -88,7 +88,6 @@ export type BoFormato = "discord" | "texto";
 
 export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
   const dc = formato === "discord";
-  const h = (t: string, lvl = 3) => (dc ? `${"#".repeat(lvl)} ${t}` : t);
   const b = (label: string, v: string) => (dc ? `**${label}** ${v}` : `${label} ${v}`);
   const t = totais(r.artigos);
   const natureza = r.artigos.length
@@ -102,32 +101,70 @@ export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
     .join("\n\n");
   const titulo = [r.sigla, r.guarnicao.toUpperCase(), r.prefixo.toUpperCase()].filter(Boolean).join(" ");
   const unidade = [r.guarnicao, r.prefixo ? `${r.prefixo}${r.moto ? " (Moto)" : ""}` : ""].filter(Boolean).join(" / ");
-  const gap = dc ? "" : "\n"; // linha em branco entre seções só no texto simples
+  const vei = [
+    b("Modelo:", r.veiculo.modelo), b("Cor:", r.veiculo.cor),
+    b("Placa:", r.veiculo.placa), b("Situação:", r.veiculo.situacao),
+  ].join("\n");
+  const equipe = [
+    b("Encarregado(a):", r.equipe.encarregado), b("R2:", r.equipe.r2), b("3° Auxiliar:", r.equipe.aux3),
+    b("4° Auxiliar:", r.equipe.aux4), b("5° Auxiliar:", r.equipe.aux5),
+  ].join("\n");
 
-  return `${h(`${titulo} - ${r.tipo.toUpperCase()}`)}
+  if (dc) {
+    return `# ${titulo} - ${r.tipo.toUpperCase()}
+
 ${b("Data:", r.data)}
 ${b("Hora:", r.hora)}
-${gap}${h(`UNIDADE/PREFIXO: ${unidade}`, 2)}
-${b("Encarregado(a):", r.equipe.encarregado)}
-${b("R2:", r.equipe.r2)}
-${b("3° Auxiliar:", r.equipe.aux3)}
-${b("4° Auxiliar:", r.equipe.aux4)}
-${b("5° Auxiliar:", r.equipe.aux5)}
-${gap}${h("LOCAL DOS FATOS:")}
+
+## UNIDADE/PREFIXO: ${unidade}
+${equipe}
+
+### LOCAL DOS FATOS:
 ${bullets(r.local.split("\n"))}
-${gap}${h("NATUREZA DA OCORRÊNCIA:")}
+
+### NATUREZA DA OCORRÊNCIA:
 ${natureza}
-${gap}${h("HISTÓRICO DA OCORRÊNCIA:")}
+
+### HISTÓRICO DA OCORRÊNCIA:
 ${r.historico}
-${gap}${h("MATERIAL APREENDIDO:")}
+
+### MATERIAL APREENDIDO:
 ${bullets(r.materiais)}
-${gap}${SEP}
-${gap}${h("ENVOLVIDO(S):")}
+${SEP}
+### ENVOLVIDO(S):
 ${envolvidos}
-${gap}${SEP}
-${gap}${h("VEÍCULO:")}
-${b("Modelo:", r.veiculo.modelo)}
-${b("Cor:", r.veiculo.cor)}
-${b("Placa:", r.veiculo.placa)}
-${b("Situação:", r.veiculo.situacao)}`;
+
+${SEP}
+### VEÍCULO:
+${vei}`;
+  }
+
+  return `${titulo} - ${r.tipo.toUpperCase()}
+${b("Data:", r.data)}
+${b("Hora:", r.hora)}
+
+UNIDADE/PREFIXO: ${unidade}
+${equipe}
+
+LOCAL DOS FATOS:
+${bullets(r.local.split("\n"))}
+
+NATUREZA DA OCORRÊNCIA:
+${natureza}
+
+HISTÓRICO DA OCORRÊNCIA:
+${r.historico}
+
+MATERIAL APREENDIDO:
+${bullets(r.materiais)}
+
+${SEP}
+
+ENVOLVIDO(S):
+${envolvidos}
+
+${SEP}
+
+VEÍCULO:
+${vei}`;
 }
