@@ -14,22 +14,15 @@ export interface Agora {
 }
 
 // `type` (not interface) so they are assignable to Record<string, string> in the generic registry UI.
-export type Viatura = { id: string; prefixo: string; modelo: string; placa: string };
+export type Guarnicao = { id: string; nome: string; corporacao: "PM" | "PC" | "GCM" };
+export type Viatura = { id: string; prefixo: string; guarnicao_id: string; tipo: "carro" | "moto"; modelo: string; placa: string };
 export type Policial = { id: string; nome: string; patente: string; id_rp: string };
-export type Suspeito = {
-  id: string;
-  nome: string;
-  rg: string;
-  veiculo_modelo: string;
-  veiculo_cor: string;
-  veiculo_placa: string;
-};
+export type Suspeito = { id: string; nome: string; rg: string };
+export type Veiculo = { id: string; modelo: string; suspeito_id: string; cor: string; placa: string };
+export type TipoOcorrencia = { id: string; nome: string };
+export type Material = { id: string; nome: string };
 
-export interface HistoricoRequest {
-  tipo_ocorrencia: string;
-  local_denuncia: string;
-  tipo_veiculo: string;
-  envolvidos: string;
+export interface Flags {
   ordem_parada_desobedecida: boolean;
   fuga_veiculo: boolean;
   direcao_perigosa: boolean;
@@ -38,6 +31,14 @@ export interface HistoricoRequest {
   fuga_a_pe: boolean;
   resistencia: boolean;
   disparos: boolean;
+}
+
+export interface HistoricoRequest extends Flags {
+  guarnicao: string;
+  tipo_ocorrencia: string;
+  local_denuncia: string;
+  tipo_veiculo: string;
+  envolvidos: string;
   desfecho: string;
   materiais: string;
   artigos: string[];
@@ -46,4 +47,35 @@ export interface HistoricoRequest {
 
 export interface HistoricoResponse {
   historico: string;
+}
+
+export interface PreencherRequest {
+  relato: string;
+}
+
+export interface MaterialQtd {
+  material_id: string;
+  qtd: string;
+}
+
+export interface PreencherResponse {
+  guarnicao_id: string;
+  viatura_id: string;
+  tipo_id: string;
+  local: string;
+  encarregado: string;
+  r2: string;
+  aux3: string;
+  aux4: string;
+  aux5: string;
+  suspeito_ids: string[];
+  veiculo_id: string;
+  veiculo_situacao: string;
+  materiais: MaterialQtd[];
+  artigos: string[];
+  flags: Flags;
+  tipo_veiculo: string;
+  desfecho: string;
+  historico: string;
+  criados: string[];
 }

@@ -1,34 +1,34 @@
 import type { Artigo } from "@/lib/types";
 
-export interface Envolvido {
-  nome: string;
-  id: string;
+export interface MaterialLinha {
+  materialId: string;
+  qtd: string;
 }
 
 export interface BoForm {
-  prefixo: string;
-  tipo: string;
+  guarnicaoId: string;
+  viaturaId: string;
+  tipoId: string;
   data: string | null; // null = usar data do servidor
   hora: string | null;
-  encarregado: string;
+  encarregado: string; // ids de policiais
   r2: string;
   aux3: string;
   aux4: string;
   aux5: string;
   local: string;
-  materiais: string;
-  envolvidos: Envolvido[];
-  veiculoModelo: string;
-  veiculoCor: string;
-  veiculoPlaca: string;
+  envolvidos: string[]; // ids de suspeitos
+  veiculoId: string;
   veiculoSituacao: string;
+  materiais: MaterialLinha[];
   historico: string;
   incluirTotais: boolean;
 }
 
 export const emptyForm = (): BoForm => ({
-  prefixo: "",
-  tipo: "",
+  guarnicaoId: "",
+  viaturaId: "",
+  tipoId: "",
   data: null,
   hora: null,
   encarregado: "",
@@ -37,15 +37,32 @@ export const emptyForm = (): BoForm => ({
   aux4: "",
   aux5: "",
   local: "",
-  materiais: "",
-  envolvidos: [{ nome: "", id: "" }],
-  veiculoModelo: "",
-  veiculoCor: "",
-  veiculoPlaca: "",
+  envolvidos: [""],
+  veiculoId: "",
   veiculoSituacao: "",
+  materiais: [{ materialId: "", qtd: "" }],
   historico: "",
   incluirTotais: true,
 });
+
+/** Valores já resolvidos (nomes) para montar o texto. */
+export interface BoResolvido {
+  sigla: string;
+  guarnicao: string;
+  prefixo: string;
+  moto: boolean;
+  tipo: string;
+  data: string;
+  hora: string;
+  equipe: { encarregado: string; r2: string; aux3: string; aux4: string; aux5: string };
+  local: string;
+  artigos: Artigo[];
+  incluirTotais: boolean;
+  historico: string;
+  materiais: string[];
+  envolvidos: { nome: string; id: string }[];
+  veiculo: { modelo: string; cor: string; placa: string; situacao: string };
+}
 
 export const formatArt = (art: string) => `Art. ${art.replace("§", " §")}`;
 
@@ -62,46 +79,47 @@ export function totais(artigos: Artigo[]) {
 
 const SEP = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
 
-const bullets = (text: string) => {
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-  return lines.length ? lines.map((l) => `• ${l}`).join("\n") : "• ";
+const bullets = (lines: string[]) => {
+  const l = lines.map((x) => x.trim()).filter(Boolean);
+  return l.length ? l.map((x) => `• ${x}`).join("\n") : "• ";
 };
 
-export function buildBo(f: BoForm, data: string, hora: string, artigos: Artigo[]): string {
-  const t = totais(artigos);
-  const natureza = artigos.length
-    ? artigos.map((a) => `• ${formatArt(a.art)} — ${a.crime}`).join("\n") +
-      (f.incluirTotais
+export function buildBo(r: BoResolvido): string {
+  const t = totais(r.artigos);
+  const natureza = r.artigos.length
+    ? r.artigos.map((a) => `• ${formatArt(a.art)} — ${a.crime}`).join("\n") +
+      (r.incluirTotais
         ? `\n• PENA TOTAL: ${t.pena} meses | MULTA TOTAL: ${brl(t.multa)} | ${t.fiancavel ? "FIANÇÁVEL" : "INAFIANÇÁVEL"}`
         : "")
     : "• ";
-  const envolvidos = f.envolvidos
-    .filter((e, i) => i === 0 || e.nome || e.id)
+  const envolvidos = (r.envolvidos.length ? r.envolvidos : [{ nome: "", id: "" }])
     .map((e) => `Nome: ${e.nome}\nID: ${e.id}`)
     .join("\n\n");
+  const titulo = [r.sigla, r.guarnicao.toUpperCase(), r.prefixo.toUpperCase()].filter(Boolean).join(" ");
+  const unidade = [r.guarnicao, r.prefixo ? `${r.prefixo}${r.moto ? " (Moto)" : ""}` : ""].filter(Boolean).join(" / ");
 
-  return `BOPM 3° BPCHQ HUMAITÁ ${f.prefixo.toUpperCase()} — ${f.tipo.toUpperCase()}
-Data: ${data}
-Hora: ${hora}
+  return `${titulo} - ${r.tipo.toUpperCase()}
+Data: ${r.data}
+Hora: ${r.hora}
 
-UNIDADE/PREFIXO: ${f.prefixo}
-Encarregado(a): ${f.encarregado}
-R2: ${f.r2}
-3° Auxiliar: ${f.aux3}
-4° Auxiliar: ${f.aux4}
-5° Auxiliar: ${f.aux5}
+UNIDADE/PREFIXO: ${unidade}
+Encarregado(a): ${r.equipe.encarregado}
+R2: ${r.equipe.r2}
+3° Auxiliar: ${r.equipe.aux3}
+4° Auxiliar: ${r.equipe.aux4}
+5° Auxiliar: ${r.equipe.aux5}
 
 LOCAL DOS FATOS:
-${bullets(f.local)}
+${bullets(r.local.split("\n"))}
 
 NATUREZA DA OCORRÊNCIA:
 ${natureza}
 
 HISTÓRICO DA OCORRÊNCIA:
-${f.historico}
+${r.historico}
 
 MATERIAL APREENDIDO:
-${bullets(f.materiais)}
+${bullets(r.materiais)}
 
 ${SEP}
 
@@ -111,8 +129,8 @@ ${envolvidos}
 ${SEP}
 
 VEÍCULO:
-Modelo: ${f.veiculoModelo}
-Cor: ${f.veiculoCor}
-Placa: ${f.veiculoPlaca}
-Situação: ${f.veiculoSituacao}`;
+Modelo: ${r.veiculo.modelo}
+Cor: ${r.veiculo.cor}
+Placa: ${r.veiculo.placa}
+Situação: ${r.veiculo.situacao}`;
 }

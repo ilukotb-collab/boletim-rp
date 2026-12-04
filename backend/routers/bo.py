@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -10,8 +12,9 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 from lib.db import db
 from lib.penal_code import PENAL_CODE
 from models.bo import (
-    Agora, Artigo, HistoricoRequest, HistoricoResponse,
-    Policial, PolicialIn, Suspeito, SuspeitoIn, Viatura, ViaturaIn,
+    Agora, Artigo, Flags, Guarnicao, GuarnicaoIn, HistoricoRequest, HistoricoResponse,
+    Material, MaterialIn, MaterialQtd, Policial, PolicialIn, PreencherRequest, PreencherResponse,
+    Suspeito, SuspeitoIn, TipoOcorrencia, TipoOcorrenciaIn, Veiculo, VeiculoIn, Viatura, ViaturaIn,
 )
 
 router = APIRouter()
@@ -34,8 +37,7 @@ def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[Bas
 
     @router.get(f"/{path}", response_model=list[Out], name=f"list_{path}")
     async def list_items():
-        docs = await col.find({}, {"_id": 0}).to_list(1000)
-        return docs
+        return await col.find({}, {"_id": 0}).to_list(2000)
 
     @router.post(f"/{path}", response_model=Out, name=f"create_{path}")
     async def create_item(body: In):  # type: ignore[valid-type]
@@ -58,12 +60,16 @@ def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[Bas
         return {"ok": True}
 
 
+register_crud("guarnicoes", "guarnicoes", GuarnicaoIn, Guarnicao)
 register_crud("viaturas", "viaturas", ViaturaIn, Viatura)
 register_crud("policiais", "policiais", PolicialIn, Policial)
 register_crud("suspeitos", "suspeitos", SuspeitoIn, Suspeito)
+register_crud("veiculos", "veiculos", VeiculoIn, Veiculo)
+register_crud("tipos-ocorrencia", "tipos_ocorrencia", TipoOcorrenciaIn, TipoOcorrencia)
+register_crud("materiais", "materiais", MaterialIn, Material)
 
 
-# ---- IA: histórico ----
+# ---- IA ----
 MODELO_HISTORICO = (
     "Durante o patrulhamento ostensivo foi informado via COPOM uma denuncia de (Tipo de ocorrência), "
     "nas proximidades (Onde foi a denuncia), a equipe visualizou um veículo (Tipo de veiculo ou motocicleta) "
@@ -77,25 +83,47 @@ MODELO_HISTORICO = (
     "policial. Na sequência, foi conduzido à delegacia para apresentação da ocorrência e demais providências legais."
 )
 
-SYSTEM = (
-    "Você redige o HISTÓRICO DA OCORRÊNCIA de Boletins de Ocorrência da Polícia Militar (3° BPChq Humaitá) "
-    "para um servidor de roleplay (GTA RP). Escreva em português do Brasil, linguagem policial formal, "
-    "3ª pessoa, pretérito, ordem cronológica, em 2 a 4 parágrafos. Use o MODELO abaixo como base de estilo "
-    "e estrutura, mas ADAPTE aos fatos informados: remova trechos que não aconteceram (ex.: se não houve "
-    "capotamento, não mencione) e acrescente os fatos informados. Itens marcados como NÃO devem ser "
-    "simplesmente omitidos — nunca escreva frases como 'não houve colisões' ou 'sem registro de disparos'. "
-    "Não invente fatos graves que não foram informados. Não use markdown, títulos, listas nem aspas — retorne SOMENTE o texto do histórico.\n\n"
+REGRAS_HISTORICO = (
+    "Regras do HISTÓRICO DA OCORRÊNCIA: português do Brasil, linguagem policial formal, 3ª pessoa, pretérito, "
+    "ordem cronológica, 2 a 4 parágrafos. Use o MODELO como base de estilo e estrutura, mas ADAPTE aos fatos: "
+    "remova trechos que não aconteceram (ex.: se não houve capotamento, não mencione) e acrescente os fatos "
+    "informados. Itens que não aconteceram devem ser simplesmente omitidos — nunca escreva frases como "
+    "'não houve colisões' ou 'sem registro de disparos'. Não invente fatos graves não informados. "
+    "Sem markdown, títulos, listas ou aspas.\n\n"
     f"MODELO:\n{MODELO_HISTORICO}"
 )
+
+SYSTEM_HISTORICO = (
+    "Você redige o HISTÓRICO DA OCORRÊNCIA de Boletins de Ocorrência policiais de um servidor de roleplay "
+    "(GTA RP). Retorne SOMENTE o texto do histórico.\n\n" + REGRAS_HISTORICO
+)
+
+DESFECHOS = [
+    "Capturado e conduzido à delegacia",
+    "Rendeu-se e foi conduzido à delegacia",
+    "Ferido, encaminhado ao hospital e depois à delegacia",
+    "Evadiu-se do local, não sendo localizado",
+]
 
 
 def _sim(v: bool) -> str:
     return "SIM" if v else "NÃO"
 
 
+async def _llm(system: str, text: str) -> str:
+    chat = LlmChat(
+        api_key=os.environ["EMERGENT_LLM_KEY"], session_id=str(uuid.uuid4()), system_message=system,
+    ).with_model("openai", "gpt-5.2")
+    try:
+        return (await chat.send_message(UserMessage(text=text))).strip()
+    except Exception as exc:
+        raise HTTPException(502, f"Falha na IA: {exc}")
+
+
 @router.post("/historico/gerar", response_model=HistoricoResponse)
 async def gerar_historico(req: HistoricoRequest):
     fatos = (
+        f"Guarnição: {req.guarnicao or 'não informada'}\n"
         f"Tipo de ocorrência: {req.tipo_ocorrencia or 'não informado'}\n"
         f"Local da denúncia/fatos: {req.local_denuncia or 'não informado'}\n"
         f"Veículo do suspeito: {req.tipo_veiculo or 'não informado'}\n"
@@ -113,13 +141,153 @@ async def gerar_historico(req: HistoricoRequest):
         f"Artigos enquadrados: {', '.join(req.artigos) or 'nenhum informado'}\n"
         f"Relato livre do policial: {req.fatos_livres or '—'}"
     )
-    chat = LlmChat(
-        api_key=os.environ["EMERGENT_LLM_KEY"],
-        session_id=str(uuid.uuid4()),
-        system_message=SYSTEM,
-    ).with_model("openai", "gpt-5.2")
+    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico.")
+    return HistoricoResponse(historico=text)
+
+
+# ---- IA: preenchimento automático a partir do relato ----
+SCHEMA_PREENCHER = """{
+  "guarnicao_id": "<id da lista GUARNIÇÕES ou vazio>",
+  "viatura": {"id": "<id existente ou vazio>", "prefixo": "<prefixo se nova>", "tipo": "carro|moto"},
+  "tipo": {"id": "<id existente ou vazio>", "nome": "<nome se novo>"},
+  "local": "<local dos fatos>",
+  "equipe": {
+    "encarregado": {"id": "", "nome": "", "patente": ""},
+    "r2": {"id": "", "nome": "", "patente": ""},
+    "aux3": {"id": "", "nome": "", "patente": ""},
+    "aux4": {"id": "", "nome": "", "patente": ""},
+    "aux5": {"id": "", "nome": "", "patente": ""}
+  },
+  "envolvidos": [{"id": "<id existente ou vazio>", "nome": "", "rg": ""}],
+  "veiculo": {"id": "<id existente ou vazio>", "modelo": "", "cor": "", "placa": ""},
+  "veiculo_situacao": "<ex: Apreendido, Liberado, ou vazio>",
+  "materiais": [{"id": "<id existente ou vazio>", "nome": "", "qtd": "<ex: 02>"}],
+  "artigos": ["<código do artigo, ex: 33, 155§2>"],
+  "flags": {"ordem_parada_desobedecida": false, "fuga_veiculo": false, "direcao_perigosa": false,
+            "colisoes": false, "capotou": false, "fuga_a_pe": false, "resistencia": false, "disparos": false},
+  "tipo_veiculo": "<descrição curta do veículo do suspeito>",
+  "desfecho": "<uma das opções DESFECHOS>",
+  "historico": "<texto do histórico>"
+}"""
+
+
+def _parse_json(text: str) -> dict:
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < 0:
+        raise HTTPException(502, "A IA não retornou um JSON válido")
     try:
-        text = await chat.send_message(UserMessage(text=f"FATOS:\n{fatos}\n\nRedija o histórico."))
-    except Exception as exc:
-        raise HTTPException(502, f"Falha ao gerar histórico: {exc}")
-    return HistoricoResponse(historico=text.strip())
+        return json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        raise HTTPException(502, "A IA não retornou um JSON válido")
+
+
+async def _ensure(col: str, ref: dict | None, model: type[BaseModel], data: dict, key: str,
+                  label: str, criados: list[str]) -> str:
+    """Retorna o id existente, encontra pelo nome (case-insensitive) ou cadastra um novo."""
+    ref = ref or {}
+    rid = str(ref.get("id") or "")
+    if rid and await db[col].find_one({"id": rid}):
+        return rid
+    name = str(data.get(key) or "").strip()
+    if not name:
+        return ""
+    found = await db[col].find_one({key: {"$regex": f"^{re.escape(name)}$", "$options": "i"}})
+    if found:
+        return found["id"]
+    obj = model(**data)
+    await db[col].insert_one(obj.model_dump())
+    criados.append(f"{label}: {name}")
+    return obj.id  # type: ignore[attr-defined]
+
+
+def _fmt(docs: list[dict], fields: list[str]) -> str:
+    return "\n".join(" | ".join(str(d.get(f, "")) for f in ["id", *fields]) for d in docs) or "(vazio)"
+
+
+@router.post("/bo/preencher", response_model=PreencherResponse)
+async def preencher_bo(req: PreencherRequest):
+    proj = {"_id": 0}
+    guarn = await db.guarnicoes.find({}, proj).to_list(500)
+    viat = await db.viaturas.find({}, proj).to_list(1000)
+    pols = await db.policiais.find({}, proj).to_list(1000)
+    susp = await db.suspeitos.find({}, proj).to_list(2000)
+    veics = await db.veiculos.find({}, proj).to_list(2000)
+    tipos = await db.tipos_ocorrencia.find({}, proj).to_list(1000)
+    mats = await db.materiais.find({}, proj).to_list(1000)
+
+    contexto = (
+        f"GUARNIÇÕES (id | nome | corporação):\n{_fmt(guarn, ['nome', 'corporacao'])}\n\n"
+        f"VIATURAS (id | prefixo | guarnicao_id | tipo):\n{_fmt(viat, ['prefixo', 'guarnicao_id', 'tipo'])}\n\n"
+        f"POLICIAIS (id | patente | nome | id_rp):\n{_fmt(pols, ['patente', 'nome', 'id_rp'])}\n\n"
+        f"SUSPEITOS (id | nome | rg):\n{_fmt(susp, ['nome', 'rg'])}\n\n"
+        f"VEÍCULOS (id | suspeito_id | modelo | cor | placa):\n{_fmt(veics, ['suspeito_id', 'modelo', 'cor', 'placa'])}\n\n"
+        f"TIPOS DE OCORRÊNCIA (id | nome):\n{_fmt(tipos, ['nome'])}\n\n"
+        f"MATERIAIS (id | nome):\n{_fmt(mats, ['nome'])}\n\n"
+        "CÓDIGO PENAL (art | crime | detalhes):\n"
+        + "\n".join(f"{a['art']} | {a['crime']} | {a['detalhes']}" for a in PENAL_CODE)
+        + "\n\nDESFECHOS:\n" + "\n".join(DESFECHOS)
+    )
+    system = (
+        "Você preenche Boletins de Ocorrência policiais de um servidor GTA RP a partir do relato do policial. "
+        "Use os cadastros fornecidos: sempre que algo do relato corresponder a um item existente, use o id dele. "
+        "Só preencha nome/prefixo de novos itens quando não existir correspondente. Enquadre os artigos do "
+        "código penal cabíveis aos fatos. Deixe campos vazios quando o relato não informar. "
+        "Responda SOMENTE com um JSON válido neste formato:\n" + SCHEMA_PREENCHER + "\n\n" + REGRAS_HISTORICO
+    )
+    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}"))
+
+    criados: list[str] = []
+    out = PreencherResponse()
+    gids = {g["id"] for g in guarn}
+    out.guarnicao_id = data.get("guarnicao_id") if data.get("guarnicao_id") in gids else ""
+
+    v = data.get("viatura") or {}
+    out.viatura_id = await _ensure(
+        "viaturas", v, Viatura,
+        {"prefixo": v.get("prefixo", ""), "guarnicao_id": out.guarnicao_id,
+         "tipo": "moto" if v.get("tipo") == "moto" else "carro"},
+        "prefixo", "Viatura", criados,
+    )
+    t = data.get("tipo") or {}
+    out.tipo_id = await _ensure("tipos_ocorrencia", t, TipoOcorrencia, {"nome": t.get("nome", "")}, "nome",
+                                "Tipo de ocorrência", criados)
+    out.local = str(data.get("local") or "")
+
+    equipe = data.get("equipe") or {}
+    for k in ("encarregado", "r2", "aux3", "aux4", "aux5"):
+        p = equipe.get(k) or {}
+        pid = await _ensure("policiais", p, Policial, {"nome": p.get("nome", ""), "patente": p.get("patente", "")},
+                            "nome", "Policial", criados)
+        setattr(out, k, pid)
+
+    for e in data.get("envolvidos") or []:
+        sid = await _ensure("suspeitos", e, Suspeito, {"nome": e.get("nome", ""), "rg": e.get("rg", "")},
+                            "nome", "Suspeito", criados)
+        if sid and sid not in out.suspeito_ids:
+            out.suspeito_ids.append(sid)
+
+    ve = data.get("veiculo") or {}
+    out.veiculo_id = await _ensure(
+        "veiculos", ve, Veiculo,
+        {"modelo": ve.get("modelo", ""), "cor": ve.get("cor", ""), "placa": ve.get("placa", ""),
+         "suspeito_id": out.suspeito_ids[0] if out.suspeito_ids else ""},
+        "modelo", "Veículo", criados,
+    )
+    out.veiculo_situacao = str(data.get("veiculo_situacao") or "")
+
+    for m in data.get("materiais") or []:
+        mid = await _ensure("materiais", m, Material, {"nome": m.get("nome", "")}, "nome", "Material", criados)
+        if mid:
+            out.materiais.append(MaterialQtd(material_id=mid, qtd=str(m.get("qtd") or "")))
+
+    arts = {a["art"] for a in PENAL_CODE}
+    out.artigos = [str(a) for a in data.get("artigos") or [] if str(a) in arts]
+    try:
+        out.flags = Flags(**(data.get("flags") or {}))
+    except Exception:
+        out.flags = Flags()
+    out.tipo_veiculo = str(data.get("tipo_veiculo") or "")
+    out.desfecho = str(data.get("desfecho") or "")
+    out.historico = str(data.get("historico") or "")
+    out.criados = criados
+    return out

@@ -18,8 +18,8 @@ export default function AppShell() {
               <Shield className="size-5 text-amber-400" />
             </div>
             <div className="leading-tight">
-              <p className="font-heading font-black uppercase tracking-tight text-base">BOPM Humaitá</p>
-              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400">3° BPChq · Terminal</p>
+              <p className="font-heading font-black uppercase tracking-tight text-base">BO Polícia</p>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400">PM · PC · GCM</p>
             </div>
           </div>
           <nav className="flex gap-1">

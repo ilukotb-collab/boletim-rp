@@ -1,5 +1,10 @@
 import uuid
+from typing import Literal
 from pydantic import BaseModel, Field
+
+
+def _id() -> str:
+    return str(uuid.uuid4())
 
 
 class Artigo(BaseModel):
@@ -17,14 +22,25 @@ class Agora(BaseModel):
 
 
 # ---- Cadastros ----
+class GuarnicaoIn(BaseModel):
+    nome: str = Field(min_length=1)
+    corporacao: Literal["PM", "PC", "GCM"] = "PM"
+
+
+class Guarnicao(GuarnicaoIn):
+    id: str = Field(default_factory=_id)
+
+
 class ViaturaIn(BaseModel):
     prefixo: str = Field(min_length=1)
+    guarnicao_id: str = ""
+    tipo: Literal["carro", "moto"] = "carro"
     modelo: str = ""
     placa: str = ""
 
 
 class Viatura(ViaturaIn):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str = Field(default_factory=_id)
 
 
 class PolicialIn(BaseModel):
@@ -34,27 +50,47 @@ class PolicialIn(BaseModel):
 
 
 class Policial(PolicialIn):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str = Field(default_factory=_id)
 
 
 class SuspeitoIn(BaseModel):
     nome: str = Field(min_length=1)
     rg: str = ""
-    veiculo_modelo: str = ""
-    veiculo_cor: str = ""
-    veiculo_placa: str = ""
 
 
 class Suspeito(SuspeitoIn):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str = Field(default_factory=_id)
+
+
+class VeiculoIn(BaseModel):
+    modelo: str = Field(min_length=1)
+    suspeito_id: str = ""
+    cor: str = ""
+    placa: str = ""
+
+
+class Veiculo(VeiculoIn):
+    id: str = Field(default_factory=_id)
+
+
+class TipoOcorrenciaIn(BaseModel):
+    nome: str = Field(min_length=1)
+
+
+class TipoOcorrencia(TipoOcorrenciaIn):
+    id: str = Field(default_factory=_id)
+
+
+class MaterialIn(BaseModel):
+    nome: str = Field(min_length=1)
+
+
+class Material(MaterialIn):
+    id: str = Field(default_factory=_id)
 
 
 # ---- IA ----
-class HistoricoRequest(BaseModel):
-    tipo_ocorrencia: str = ""
-    local_denuncia: str = ""
-    tipo_veiculo: str = ""
-    envolvidos: str = ""
+class Flags(BaseModel):
     ordem_parada_desobedecida: bool = False
     fuga_veiculo: bool = False
     direcao_perigosa: bool = False
@@ -63,6 +99,14 @@ class HistoricoRequest(BaseModel):
     fuga_a_pe: bool = False
     resistencia: bool = False
     disparos: bool = False
+
+
+class HistoricoRequest(Flags):
+    guarnicao: str = ""
+    tipo_ocorrencia: str = ""
+    local_denuncia: str = ""
+    tipo_veiculo: str = ""
+    envolvidos: str = ""
     desfecho: str = ""
     materiais: str = ""
     artigos: list[str] = []
@@ -71,3 +115,34 @@ class HistoricoRequest(BaseModel):
 
 class HistoricoResponse(BaseModel):
     historico: str
+
+
+class PreencherRequest(BaseModel):
+    relato: str = Field(min_length=3)
+
+
+class MaterialQtd(BaseModel):
+    material_id: str
+    qtd: str = ""
+
+
+class PreencherResponse(BaseModel):
+    guarnicao_id: str = ""
+    viatura_id: str = ""
+    tipo_id: str = ""
+    local: str = ""
+    encarregado: str = ""
+    r2: str = ""
+    aux3: str = ""
+    aux4: str = ""
+    aux5: str = ""
+    suspeito_ids: list[str] = []
+    veiculo_id: str = ""
+    veiculo_situacao: str = ""
+    materiais: list[MaterialQtd] = []
+    artigos: list[str] = []
+    flags: Flags = Flags()
+    tipo_veiculo: str = ""
+    desfecho: str = ""
+    historico: str = ""
+    criados: list[str] = []

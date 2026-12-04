@@ -1,31 +1,27 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, Download, Eraser, Plus, Sparkles, Trash2, UserPlus } from "lucide-react";
+import { Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
-import type { Agora, Artigo, HistoricoRequest, HistoricoResponse, Policial, Suspeito, Viatura } from "@/lib/types";
+import type { Agora, Artigo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
 import { buildBo, emptyForm, formatArt, type BoForm } from "@/lib/bo";
+import { REGISTRIES, SIGLA, useRegistry, type Item, type RegKey } from "@/lib/registries";
 import PenalPicker from "@/components/PenalPicker";
+import { RegistrySelect } from "@/components/registry";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
-function Section({ n, title, children, action }: { n: string; title: string; children: ReactNode; action?: ReactNode }) {
+function Section({ n, title, children }: { n: string; title: string; children: ReactNode }) {
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/60 backdrop-blur-sm p-5 space-y-4 animate-rise">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-3">
-          <span className="font-mono text-xs text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">{n}</span>
-          {title}
-        </h2>
-        {action}
-      </div>
+      <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-3">
+        <span className="font-mono text-xs text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">{n}</span>
+        {title}
+      </h2>
       {children}
     </section>
   );
@@ -39,11 +35,6 @@ function Field({ label, children, className }: { label: string; children: ReactN
     </div>
   );
 }
-
-const TIPOS = [
-  "Tráfico de drogas", "Porte ilegal de arma", "Roubo a loja de departamento", "Roubo de banco",
-  "Roubo de veículo", "Fuga da autoridade policial", "Disparo de arma de fogo", "Sequestro", "Homicídio",
-];
 
 const DESFECHOS = [
   "Capturado e conduzido à delegacia",
@@ -63,77 +54,130 @@ const FLAGS = [
   ["disparos", "Houve disparos"],
 ] as const;
 
-type FlagKey = (typeof FLAGS)[number][0];
+const DEFAULT_FLAGS: Flags = {
+  ordem_parada_desobedecida: true, fuga_veiculo: true, direcao_perigosa: false, colisoes: false,
+  capotou: false, fuga_a_pe: false, resistencia: false, disparos: false,
+};
 
-const policialLabel = (p: Policial) =>
-  `${p.patente ? `${p.patente} ` : ""}${p.nome}${p.id_rp ? ` | ID ${p.id_rp}` : ""}`;
+const EQUIPE = [
+  ["encarregado", "Encarregado(a)"],
+  ["r2", "R2"],
+  ["aux3", "3° Auxiliar"],
+  ["aux4", "4° Auxiliar"],
+  ["aux5", "5° Auxiliar"],
+] as const;
+
+const ALL_REGS = Object.keys(REGISTRIES) as RegKey[];
 
 export default function BoBuilder() {
   const qc = useQueryClient();
   const [form, setForm] = useState<BoForm>(emptyForm);
   const [artSel, setArtSel] = useState<string[]>([]);
-  const [flags, setFlags] = useState<Record<FlagKey, boolean>>({
-    ordem_parada_desobedecida: true, fuga_veiculo: true, direcao_perigosa: false, colisoes: false,
-    capotou: false, fuga_a_pe: false, resistencia: false, disparos: false,
-  });
+  const [flags, setFlags] = useState<Flags>(DEFAULT_FLAGS);
   const [tipoVeiculo, setTipoVeiculo] = useState("");
   const [desfecho, setDesfecho] = useState(DESFECHOS[0]);
   const [fatosLivres, setFatosLivres] = useState("");
+  const [relato, setRelato] = useState("");
 
   const agora = useQuery({ queryKey: ["agora"], queryFn: () => apiGet<Agora>("/agora") });
   const codigo = useQuery({ queryKey: ["codigo-penal"], queryFn: () => apiGet<Artigo[]>("/codigo-penal"), staleTime: Infinity });
-  const viaturas = useQuery({ queryKey: ["viaturas"], queryFn: () => apiGet<Viatura[]>("/viaturas") });
-  const policiais = useQuery({ queryKey: ["policiais"], queryFn: () => apiGet<Policial[]>("/policiais") });
-  const suspeitos = useQuery({ queryKey: ["suspeitos"], queryFn: () => apiGet<Suspeito[]>("/suspeitos") });
+  const guarnicoes = useRegistry("guarnicoes");
+  const viaturas = useRegistry("viaturas");
+  const policiais = useRegistry("policiais");
+  const suspeitos = useRegistry("suspeitos");
+  const veiculos = useRegistry("veiculos");
+  const tipos = useRegistry("tipos-ocorrencia");
+  const materiais = useRegistry("materiais");
 
   const set = <K extends keyof BoForm>(k: K, v: BoForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const find = (list: Item[] | undefined, id: string) => (list ?? []).find((x) => x.id === id);
+
   const artigos = codigo.data ?? [];
   const selecionados = artigos.filter((a) => artSel.includes(a.art));
   const data = form.data ?? agora.data?.data ?? "";
   const hora = form.hora ?? agora.data?.hora ?? "";
-  const boText = useMemo(() => buildBo(form, data, hora, selecionados), [form, data, hora, selecionados]);
+
+  const g = find(guarnicoes.data, form.guarnicaoId);
+  const vtr = find(viaturas.data, form.viaturaId);
+  const tipo = find(tipos.data, form.tipoId);
+  const veic = find(veiculos.data, form.veiculoId);
+  const envolvidos = form.envolvidos.map((id) => find(suspeitos.data, id)).filter((x): x is Item => Boolean(x));
+  const pol = (id: string) => { const p = find(policiais.data, id); return p ? REGISTRIES.policiais.label(p) : ""; };
+  const matLinhas = form.materiais
+    .map((m) => { const it = find(materiais.data, m.materialId); return it ? `${m.qtd ? `${m.qtd} ` : ""}${it.nome}` : ""; })
+    .filter(Boolean);
+
+  const boText = buildBo({
+      sigla: g ? SIGLA[g.corporacao] ?? "BO" : "BO",
+      guarnicao: g?.nome ?? "",
+      prefixo: vtr?.prefixo ?? "",
+      moto: vtr?.tipo === "moto",
+      tipo: tipo?.nome ?? "",
+      data, hora,
+      equipe: { encarregado: pol(form.encarregado), r2: pol(form.r2), aux3: pol(form.aux3), aux4: pol(form.aux4), aux5: pol(form.aux5) },
+      local: form.local,
+      artigos: selecionados,
+      incluirTotais: form.incluirTotais,
+      historico: form.historico,
+      materiais: matLinhas,
+      envolvidos: envolvidos.map((s) => ({ nome: s.nome, id: s.rg })),
+      veiculo: { modelo: veic?.modelo ?? "", cor: veic?.cor ?? "", placa: veic?.placa ?? "", situacao: form.veiculoSituacao },
+  });
 
   const gerar = useMutation({
     mutationFn: () => {
       const body: HistoricoRequest = {
         ...flags,
-        tipo_ocorrencia: form.tipo,
+        guarnicao: g?.nome ?? "",
+        tipo_ocorrencia: tipo?.nome ?? "",
         local_denuncia: form.local,
-        tipo_veiculo: tipoVeiculo || [form.veiculoModelo, form.veiculoCor].filter(Boolean).join(" "),
-        envolvidos: form.envolvidos.filter((e) => e.nome || e.id).map((e) => `${e.nome} RG: ${e.id}`).join("; "),
+        tipo_veiculo: tipoVeiculo || (veic ? [veic.modelo, veic.cor].filter(Boolean).join(" ") : ""),
+        envolvidos: envolvidos.map((e) => `${e.nome} RG: ${e.rg}`).join("; "),
         desfecho,
-        materiais: form.materiais.split("\n").filter(Boolean).join("; "),
+        materiais: matLinhas.join("; "),
         artigos: selecionados.map((a) => `${formatArt(a.art)} ${a.crime}`),
         fatos_livres: fatosLivres,
       };
       return apiPost<HistoricoResponse>("/historico/gerar", body);
     },
-    onSuccess: (r) => {
-      set("historico", r.historico);
-      toast.success("Histórico gerado pela IA!");
-    },
+    onSuccess: (r) => { set("historico", r.historico); toast.success("Histórico gerado pela IA!"); },
     onError: () => toast.error("Não foi possível gerar o histórico. Tente novamente."),
+  });
+
+  const preencher = useMutation({
+    mutationFn: () => apiPost<PreencherResponse>("/bo/preencher", { relato } satisfies PreencherRequest),
+    onSuccess: (r) => {
+      ALL_REGS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      setForm((f) => ({
+        ...f,
+        guarnicaoId: r.guarnicao_id || f.guarnicaoId,
+        viaturaId: r.viatura_id || f.viaturaId,
+        tipoId: r.tipo_id || f.tipoId,
+        local: r.local || f.local,
+        encarregado: r.encarregado || f.encarregado,
+        r2: r.r2 || f.r2,
+        aux3: r.aux3 || f.aux3,
+        aux4: r.aux4 || f.aux4,
+        aux5: r.aux5 || f.aux5,
+        envolvidos: r.suspeito_ids.length ? r.suspeito_ids : f.envolvidos,
+        veiculoId: r.veiculo_id || f.veiculoId,
+        veiculoSituacao: r.veiculo_situacao || f.veiculoSituacao,
+        materiais: r.materiais.length ? r.materiais.map((m) => ({ materialId: m.material_id, qtd: m.qtd })) : f.materiais,
+        historico: r.historico || f.historico,
+      }));
+      if (r.artigos.length) setArtSel(r.artigos);
+      setFlags(r.flags);
+      if (r.tipo_veiculo) setTipoVeiculo(r.tipo_veiculo);
+      if (r.desfecho) setDesfecho(r.desfecho);
+      setFatosLivres(relato);
+      toast.success("B.O preenchido pela IA! Revise os campos.");
+      if (r.criados.length) toast.info(`Cadastrados automaticamente: ${r.criados.join(", ")}`);
+    },
+    onError: () => toast.error("Não foi possível preencher o B.O. Tente novamente."),
   });
 
   const toggleArt = (art: string) =>
     setArtSel((s) => (s.includes(art) ? s.filter((x) => x !== art) : [...s, art]));
-
-  const updEnv = (i: number, k: "nome" | "id", v: string) =>
-    set("envolvidos", form.envolvidos.map((e, j) => (j === i ? { ...e, [k]: v } : e)));
-
-  const addSuspeito = (s: Suspeito) => {
-    setForm((f) => {
-      const env = f.envolvidos.filter((e) => e.nome || e.id);
-      return {
-        ...f,
-        envolvidos: [...env, { nome: s.nome, id: s.rg }],
-        veiculoModelo: f.veiculoModelo || s.veiculo_modelo,
-        veiculoCor: f.veiculoCor || s.veiculo_cor,
-        veiculoPlaca: f.veiculoPlaca || s.veiculo_placa,
-      };
-    });
-    toast.success(`${s.nome} adicionado aos envolvidos`);
-  };
 
   const copiar = async () => {
     await navigator.clipboard.writeText(boText);
@@ -144,7 +188,7 @@ export default function BoBuilder() {
     const blob = new Blob([boText], { type: "text/plain;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `BOPM_${form.prefixo || "viatura"}_${data.replaceAll("/", "-")}.txt`;
+    a.download = `BO_${vtr?.prefixo || "viatura"}_${data.replaceAll("/", "-")}.txt`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -154,48 +198,68 @@ export default function BoBuilder() {
     setArtSel([]);
     setFatosLivres("");
     setTipoVeiculo("");
+    setRelato("");
+    setFlags(DEFAULT_FLAGS);
+    setDesfecho(DESFECHOS[0]);
     qc.invalidateQueries({ queryKey: ["agora"] });
     toast("Formulário limpo");
   };
 
-  const officerInput = (k: "encarregado" | "r2" | "aux3" | "aux4" | "aux5", label: string) => (
-    <Field label={label}>
-      <Input
-        list="policiais-datalist"
-        data-testid={`bo-${k}-input`}
-        placeholder="Selecione ou digite"
-        value={form[k]}
-        onChange={(e) => set(k, e.target.value)}
-      />
-    </Field>
-  );
+  const envIds = form.envolvidos.filter(Boolean);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <datalist id="policiais-datalist">
-        {(policiais.data ?? []).map((p) => <option key={p.id} value={policialLabel(p)} />)}
-      </datalist>
-      <datalist id="viaturas-datalist">
-        {(viaturas.data ?? []).map((v) => <option key={v.id} value={v.prefixo}>{v.modelo}</option>)}
-      </datalist>
-      <datalist id="tipos-datalist">
-        {TIPOS.map((t) => <option key={t} value={t} />)}
-      </datalist>
-
       <div className="lg:col-span-7 space-y-6">
         <div>
-          <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Polícia Militar · 3° BPChq Humaitá</p>
-          <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Boletim de Ocorrência</h1>
-          <p className="text-slate-400 mt-2 max-w-xl">Preencha os campos, marque os artigos e deixe a IA redigir o histórico. O B.O é montado ao vivo ao lado.</p>
+          <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">PM · PC · GCM</p>
+          <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">BO Polícia</h1>
+          <p className="text-slate-400 mt-2 max-w-xl">Digite o relato e deixe a IA preencher tudo — ou preencha manualmente. O B.O é montado ao vivo ao lado.</p>
         </div>
 
-        <Section n="01" title="Cabeçalho & Equipe">
+        <section className="rounded-xl border border-blue-500/40 bg-gradient-to-br from-blue-950/60 to-slate-900/60 p-5 space-y-3 animate-rise">
+          <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-2">
+            <Wand2 className="size-5 text-amber-400" /> Preenchimento automático com IA
+          </h2>
+          <Textarea
+            data-testid="ia-relato-input"
+            rows={4}
+            placeholder="Ex: Guarnição ROMU, viatura GCM-102, encarregado Sgt Rocha e R2 Sd Lima. Denúncia de furto qualificado na Praça Legion. Suspeito João Silva RG 5521 fugiu num Sultan preto placa ABC1234, capotou e fugiu a pé. Apreendemos 2 lockpicks e 1 pistola."
+            value={relato}
+            onChange={(e) => setRelato(e.target.value)}
+          />
+          <Button
+            data-testid="ia-preencher-button"
+            onClick={() => preencher.mutate()}
+            disabled={preencher.isPending || relato.trim().length < 3}
+            className={preencher.isPending ? "animate-beacon" : ""}
+          >
+            <Sparkles className="size-4" />
+            {preencher.isPending ? "Preenchendo B.O…" : "Preencher B.O com IA"}
+          </Button>
+          <p className="text-xs text-slate-500">Suspeitos, veículos, materiais, policiais e tipos não cadastrados serão cadastrados automaticamente.</p>
+        </section>
+
+        <Section n="01" title="Guarnição & Equipe">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Prefixo da viatura">
-              <Input list="viaturas-datalist" data-testid="bo-prefixo-input" placeholder="Ex: CHQ-3021" value={form.prefixo} onChange={(e) => set("prefixo", e.target.value)} />
+            <Field label="Guarnição">
+              <RegistrySelect
+                reg="guarnicoes" testid="bo-guarnicao-select" value={form.guarnicaoId}
+                onChange={(id) => setForm((f) => ({
+                  ...f, guarnicaoId: id,
+                  viaturaId: find(viaturas.data, f.viaturaId)?.guarnicao_id === id ? f.viaturaId : "",
+                }))}
+              />
             </Field>
-            <Field label="Tipo de ocorrência">
-              <Input list="tipos-datalist" data-testid="bo-tipo-input" placeholder="Ex: Tráfico de drogas" value={form.tipo} onChange={(e) => set("tipo", e.target.value)} />
+            <Field label="Prefixo da viatura">
+              <RegistrySelect
+                reg="viaturas" testid="bo-viatura-select" value={form.viaturaId}
+                onChange={(id) => set("viaturaId", id)}
+                filter={form.guarnicaoId ? (v) => v.guarnicao_id === form.guarnicaoId : undefined}
+                defaults={form.guarnicaoId ? { guarnicao_id: form.guarnicaoId } : undefined}
+              />
+            </Field>
+            <Field label="Tipo de ocorrência" className="sm:col-span-2">
+              <RegistrySelect reg="tipos-ocorrencia" testid="bo-tipo-select" value={form.tipoId} onChange={(id) => set("tipoId", id)} />
             </Field>
             <Field label="Data">
               <Input data-testid="bo-data-input" value={data} onChange={(e) => set("data", e.target.value)} />
@@ -203,11 +267,11 @@ export default function BoBuilder() {
             <Field label="Hora">
               <Input data-testid="bo-hora-input" value={hora} onChange={(e) => set("hora", e.target.value)} />
             </Field>
-            {officerInput("encarregado", "Encarregado(a)")}
-            {officerInput("r2", "R2")}
-            {officerInput("aux3", "3° Auxiliar")}
-            {officerInput("aux4", "4° Auxiliar")}
-            {officerInput("aux5", "5° Auxiliar")}
+            {EQUIPE.map(([k, label]) => (
+              <Field key={k} label={label}>
+                <RegistrySelect reg="policiais" testid={`bo-${k}-select`} value={form[k]} onChange={(id) => set(k, id)} allowNone />
+              </Field>
+            ))}
           </div>
         </Section>
 
@@ -225,33 +289,15 @@ export default function BoBuilder() {
           </label>
         </Section>
 
-        <Section
-          n="04"
-          title="Envolvido(s) & Veículo"
-          action={
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" size="sm" data-testid="bo-add-suspeito-cadastro-button" />}>
-                <UserPlus className="size-4" /> Do cadastro
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {(suspeitos.data ?? []).length === 0 && <DropdownMenuItem disabled>Nenhum suspeito cadastrado</DropdownMenuItem>}
-                {(suspeitos.data ?? []).map((s) => (
-                  <DropdownMenuItem key={s.id} onClick={() => addSuspeito(s)} data-testid={`bo-suspeito-option-${s.id}`}>
-                    {s.nome} {s.rg && <span className="text-slate-500 ml-1">RG {s.rg}</span>}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        >
+        <Section n="04" title="Envolvido(s) & Veículo">
           <div className="space-y-3">
-            {form.envolvidos.map((e, i) => (
-              <div key={i} className="grid grid-cols-[1fr_8rem_auto] gap-2 items-end">
-                <Field label={`Nome ${i + 1}`}>
-                  <Input data-testid={`bo-envolvido-nome-${i}`} value={e.nome} onChange={(ev) => updEnv(i, "nome", ev.target.value)} />
-                </Field>
-                <Field label="ID / RG">
-                  <Input data-testid={`bo-envolvido-id-${i}`} value={e.id} onChange={(ev) => updEnv(i, "id", ev.target.value)} />
+            {form.envolvidos.map((id, i) => (
+              <div key={i} className="flex gap-2 items-end">
+                <Field label={`Envolvido ${i + 1}`} className="flex-1 min-w-0">
+                  <RegistrySelect
+                    reg="suspeitos" testid={`bo-envolvido-select-${i}`} value={id}
+                    onChange={(v) => set("envolvidos", form.envolvidos.map((x, j) => (j === i ? v : x)))}
+                  />
                 </Field>
                 <Button
                   variant="ghost" size="icon" aria-label="Remover envolvido"
@@ -263,20 +309,54 @@ export default function BoBuilder() {
                 </Button>
               </div>
             ))}
-            <Button variant="secondary" size="sm" data-testid="bo-add-envolvido-button" onClick={() => set("envolvidos", [...form.envolvidos, { nome: "", id: "" }])}>
+            <Button variant="secondary" size="sm" data-testid="bo-add-envolvido-button" onClick={() => set("envolvidos", [...form.envolvidos, ""])}>
               <Plus className="size-4" /> Adicionar envolvido
             </Button>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
-            <Field label="Modelo" className="pt-3"><Input data-testid="bo-veiculo-modelo-input" value={form.veiculoModelo} onChange={(e) => set("veiculoModelo", e.target.value)} /></Field>
-            <Field label="Cor" className="pt-3"><Input data-testid="bo-veiculo-cor-input" value={form.veiculoCor} onChange={(e) => set("veiculoCor", e.target.value)} /></Field>
-            <Field label="Placa" className="pt-3"><Input data-testid="bo-veiculo-placa-input" value={form.veiculoPlaca} onChange={(e) => set("veiculoPlaca", e.target.value)} /></Field>
-            <Field label="Situação" className="pt-3"><Input data-testid="bo-veiculo-situacao-input" placeholder="Apreendido" value={form.veiculoSituacao} onChange={(e) => set("veiculoSituacao", e.target.value)} /></Field>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800">
+            <Field label={envIds.length ? "Veículo (dos envolvidos)" : "Veículo"} className="sm:col-span-2">
+              <RegistrySelect
+                reg="veiculos" testid="bo-veiculo-select" value={form.veiculoId} allowNone
+                onChange={(id) => set("veiculoId", id)}
+                filter={envIds.length ? (v) => envIds.includes(v.suspeito_id) : undefined}
+                defaults={envIds[0] ? { suspeito_id: envIds[0] } : undefined}
+              />
+            </Field>
+            <Field label="Situação">
+              <Input data-testid="bo-veiculo-situacao-input" placeholder="Apreendido" value={form.veiculoSituacao} onChange={(e) => set("veiculoSituacao", e.target.value)} />
+            </Field>
           </div>
         </Section>
 
         <Section n="05" title="Material apreendido">
-          <Textarea data-testid="bo-materiais-input" rows={3} placeholder={"Uma linha por item. Ex:\n01 Pistola\n50 munições"} value={form.materiais} onChange={(e) => set("materiais", e.target.value)} />
+          <div className="space-y-3">
+            {form.materiais.map((m, i) => (
+              <div key={i} className="flex gap-2 items-end">
+                <Field label="Qtd" className="w-20 shrink-0">
+                  <Input
+                    data-testid={`bo-material-qtd-${i}`} placeholder="01" value={m.qtd}
+                    onChange={(e) => set("materiais", form.materiais.map((x, j) => (j === i ? { ...x, qtd: e.target.value } : x)))}
+                  />
+                </Field>
+                <Field label={`Material ${i + 1}`} className="flex-1 min-w-0">
+                  <RegistrySelect
+                    reg="materiais" testid={`bo-material-select-${i}`} value={m.materialId}
+                    onChange={(v) => set("materiais", form.materiais.map((x, j) => (j === i ? { ...x, materialId: v } : x)))}
+                  />
+                </Field>
+                <Button
+                  variant="ghost" size="icon" aria-label="Remover material" data-testid={`bo-material-remove-${i}`}
+                  disabled={form.materiais.length === 1}
+                  onClick={() => set("materiais", form.materiais.filter((_, j) => j !== i))}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ))}
+            <Button variant="secondary" size="sm" data-testid="bo-add-material-button" onClick={() => set("materiais", [...form.materiais, { materialId: "", qtd: "" }])}>
+              <Plus className="size-4" /> Adicionar material
+            </Button>
+          </div>
         </Section>
 
         <Section n="06" title="Histórico (IA)">
@@ -288,7 +368,7 @@ export default function BoBuilder() {
               <Select value={desfecho} onValueChange={(v: string) => setDesfecho(v)}>
                 <SelectTrigger className="w-full" data-testid="ia-desfecho-select"><SelectValue>{(v) => v as string}</SelectValue></SelectTrigger>
                 <SelectContent>
-                  {DESFECHOS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                  {[...new Set([...DESFECHOS, desfecho])].map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
@@ -302,7 +382,7 @@ export default function BoBuilder() {
             ))}
           </div>
           <Field label="O que aconteceu (relato livre)">
-            <Textarea data-testid="ia-fatos-livres-input" rows={3} placeholder="Ex: o suspeito jogou uma sacola pela janela durante a fuga, contendo 20 trouxinhas…" value={fatosLivres} onChange={(e) => setFatosLivres(e.target.value)} />
+            <Textarea data-testid="ia-fatos-livres-input" rows={3} placeholder="Ex: o suspeito jogou uma sacola pela janela durante a fuga…" value={fatosLivres} onChange={(e) => setFatosLivres(e.target.value)} />
           </Field>
           <Button
             data-testid="ia-gerar-historico-button"

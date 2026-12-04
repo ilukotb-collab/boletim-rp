@@ -23,6 +23,11 @@ from lib.db import client, db, ensure_indexes
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+    from lib.seed_defaults import seed_defaults
+    try:
+        await seed_defaults()
+    except Exception as exc:  # never block boot on seed
+        logging.getLogger(__name__).error("seed_defaults: %s", exc)
     yield
     app.state.index_task.cancel()  # stop a build still running before its client closes
     with suppress(asyncio.CancelledError):
