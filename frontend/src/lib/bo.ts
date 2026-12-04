@@ -19,7 +19,7 @@ export interface BoForm {
   local: string;
   envolvidos: string[]; // ids de suspeitos
   veiculoId: string;
-  veiculoSituacao: string;
+  situacaoId: string;
   materiais: MaterialLinha[];
   historico: string;
   incluirTotais: boolean;
@@ -39,7 +39,7 @@ export const emptyForm = (): BoForm => ({
   local: "",
   envolvidos: [""],
   veiculoId: "",
-  veiculoSituacao: "",
+  situacaoId: "",
   materiais: [{ materialId: "", qtd: "" }],
   historico: "",
   incluirTotais: true,
@@ -84,53 +84,50 @@ const bullets = (lines: string[]) => {
   return l.length ? l.map((x) => `• ${x}`).join("\n") : "• ";
 };
 
-export function buildBo(r: BoResolvido): string {
+export type BoFormato = "discord" | "texto";
+
+export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
+  const dc = formato === "discord";
+  const h = (t: string, lvl = 3) => (dc ? `${"#".repeat(lvl)} ${t}` : t);
+  const b = (label: string, v: string) => (dc ? `**${label}** ${v}` : `${label} ${v}`);
   const t = totais(r.artigos);
   const natureza = r.artigos.length
-    ? r.artigos.map((a) => `• ${formatArt(a.art)} — ${a.crime}`).join("\n") +
+    ? r.artigos.map((a) => (dc ? `• **${formatArt(a.art)} —** ${a.crime}` : `• ${formatArt(a.art)} — ${a.crime}`)).join("\n") +
       (r.incluirTotais
-        ? `\n• PENA TOTAL: ${t.pena} meses | MULTA TOTAL: ${brl(t.multa)} | ${t.fiancavel ? "FIANÇÁVEL" : "INAFIANÇÁVEL"}`
+        ? `\n• ${b("PENA TOTAL:", `${t.pena} meses`)} | ${b("MULTA TOTAL:", brl(t.multa))} | ${dc ? `**${t.fiancavel ? "FIANÇÁVEL" : "INAFIANÇÁVEL"}**` : t.fiancavel ? "FIANÇÁVEL" : "INAFIANÇÁVEL"}`
         : "")
     : "• ";
   const envolvidos = (r.envolvidos.length ? r.envolvidos : [{ nome: "", id: "" }])
-    .map((e) => `Nome: ${e.nome}\nID: ${e.id}`)
+    .map((e) => `${b("Nome:", e.nome)}\n${b("ID:", e.id)}`)
     .join("\n\n");
   const titulo = [r.sigla, r.guarnicao.toUpperCase(), r.prefixo.toUpperCase()].filter(Boolean).join(" ");
   const unidade = [r.guarnicao, r.prefixo ? `${r.prefixo}${r.moto ? " (Moto)" : ""}` : ""].filter(Boolean).join(" / ");
+  const gap = dc ? "" : "\n"; // linha em branco entre seções só no texto simples
 
-  return `${titulo} - ${r.tipo.toUpperCase()}
-Data: ${r.data}
-Hora: ${r.hora}
-
-UNIDADE/PREFIXO: ${unidade}
-Encarregado(a): ${r.equipe.encarregado}
-R2: ${r.equipe.r2}
-3° Auxiliar: ${r.equipe.aux3}
-4° Auxiliar: ${r.equipe.aux4}
-5° Auxiliar: ${r.equipe.aux5}
-
-LOCAL DOS FATOS:
+  return `${h(`${titulo} - ${r.tipo.toUpperCase()}`)}
+${b("Data:", r.data)}
+${b("Hora:", r.hora)}
+${gap}${h(`UNIDADE/PREFIXO: ${unidade}`, 2)}
+${b("Encarregado(a):", r.equipe.encarregado)}
+${b("R2:", r.equipe.r2)}
+${b("3° Auxiliar:", r.equipe.aux3)}
+${b("4° Auxiliar:", r.equipe.aux4)}
+${b("5° Auxiliar:", r.equipe.aux5)}
+${gap}${h("LOCAL DOS FATOS:")}
 ${bullets(r.local.split("\n"))}
-
-NATUREZA DA OCORRÊNCIA:
+${gap}${h("NATUREZA DA OCORRÊNCIA:")}
 ${natureza}
-
-HISTÓRICO DA OCORRÊNCIA:
+${gap}${h("HISTÓRICO DA OCORRÊNCIA:")}
 ${r.historico}
-
-MATERIAL APREENDIDO:
+${gap}${h("MATERIAL APREENDIDO:")}
 ${bullets(r.materiais)}
-
-${SEP}
-
-ENVOLVIDO(S):
+${gap}${SEP}
+${gap}${h("ENVOLVIDO(S):")}
 ${envolvidos}
-
-${SEP}
-
-VEÍCULO:
-Modelo: ${r.veiculo.modelo}
-Cor: ${r.veiculo.cor}
-Placa: ${r.veiculo.placa}
-Situação: ${r.veiculo.situacao}`;
+${gap}${SEP}
+${gap}${h("VEÍCULO:")}
+${b("Modelo:", r.veiculo.modelo)}
+${b("Cor:", r.veiculo.cor)}
+${b("Placa:", r.veiculo.placa)}
+${b("Situação:", r.veiculo.situacao)}`;
 }

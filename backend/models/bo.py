@@ -81,8 +81,25 @@ class TipoOcorrencia(TipoOcorrenciaIn):
     id: str = Field(default_factory=_id)
 
 
+class MaterialGrupoIn(BaseModel):
+    nome: str = Field(min_length=1)
+
+
+class MaterialGrupo(MaterialGrupoIn):
+    id: str = Field(default_factory=_id)
+
+
+class SituacaoIn(BaseModel):
+    nome: str = Field(min_length=1)
+
+
+class Situacao(SituacaoIn):
+    id: str = Field(default_factory=_id)
+
+
 class MaterialIn(BaseModel):
     nome: str = Field(min_length=1)
+    grupo_id: str = ""  # vazio = item único
 
 
 class Material(MaterialIn):
@@ -138,7 +155,7 @@ class PreencherResponse(BaseModel):
     aux5: str = ""
     suspeito_ids: list[str] = []
     veiculo_id: str = ""
-    veiculo_situacao: str = ""
+    veiculo_situacao_id: str = ""
     materiais: list[MaterialQtd] = []
     artigos: list[str] = []
     flags: Flags = Flags()

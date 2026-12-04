@@ -20,7 +20,9 @@ export type Policial = { id: string; nome: string; patente: string; id_rp: strin
 export type Suspeito = { id: string; nome: string; rg: string };
 export type Veiculo = { id: string; modelo: string; suspeito_id: string; cor: string; placa: string };
 export type TipoOcorrencia = { id: string; nome: string };
-export type Material = { id: string; nome: string };
+export type Material = { id: string; nome: string; grupo_id: string };
+export type MaterialGrupo = { id: string; nome: string };
+export type Situacao = { id: string; nome: string };
 
 export interface Flags {
   ordem_parada_desobedecida: boolean;
@@ -70,7 +72,7 @@ export interface PreencherResponse {
   aux5: string;
   suspeito_ids: string[];
   veiculo_id: string;
-  veiculo_situacao: string;
+  veiculo_situacao_id: string;
   materiais: MaterialQtd[];
   artigos: string[];
   flags: Flags;

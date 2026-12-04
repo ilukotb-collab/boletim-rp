@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 
 export type RegKey =
-  | "guarnicoes" | "viaturas" | "policiais" | "suspeitos" | "veiculos" | "tipos-ocorrencia" | "materiais";
+  | "guarnicoes" | "viaturas" | "policiais" | "suspeitos" | "veiculos" | "situacoes-veiculo"
+  | "tipos-ocorrencia" | "materiais" | "material-grupos";
 
 export type Item = Record<string, string> & { id: string };
 
@@ -22,6 +23,8 @@ export interface RegistryConfig {
   singular: string;
   fields: FieldDef[];
   label: (it: Item) => string;
+  /** agrupa as opções do select por um campo que referencia outro cadastro */
+  groupBy?: { key: string; reg: RegKey; noneLabel: string };
 }
 
 export const CORPORACOES = [
@@ -92,6 +95,13 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
     ],
     label: (v) => [v.modelo, v.cor, v.placa].filter(Boolean).join(" · "),
   },
+  "situacoes-veiculo": {
+    key: "situacoes-veiculo",
+    title: "Situações do veículo",
+    singular: "situação",
+    fields: [{ key: "nome", label: "Nome", placeholder: "Apreendido", required: true }],
+    label: (s) => s.nome,
+  },
   "tipos-ocorrencia": {
     key: "tipos-ocorrencia",
     title: "Tipos de ocorrência",
@@ -103,8 +113,19 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
     key: "materiais",
     title: "Materiais",
     singular: "material",
-    fields: [{ key: "nome", label: "Nome", placeholder: "Pistola", required: true }],
+    fields: [
+      { key: "nome", label: "Nome", placeholder: "Glock 18c", required: true },
+      { key: "grupo_id", label: "Grupo (vazio = item único)", ref: "material-grupos" },
+    ],
     label: (m) => m.nome,
+    groupBy: { key: "grupo_id", reg: "material-grupos", noneLabel: "Itens únicos" },
+  },
+  "material-grupos": {
+    key: "material-grupos",
+    title: "Grupos de materiais",
+    singular: "grupo de material",
+    fields: [{ key: "nome", label: "Nome do grupo", placeholder: "Pistolas", required: true }],
+    label: (g) => g.nome,
   },
 };
 

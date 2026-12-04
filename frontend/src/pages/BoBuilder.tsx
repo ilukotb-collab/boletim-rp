@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import type { Agora, Artigo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
-import { buildBo, emptyForm, formatArt, type BoForm } from "@/lib/bo";
+import { buildBo, emptyForm, formatArt, type BoForm, type BoFormato } from "@/lib/bo";
 import { REGISTRIES, SIGLA, useRegistry, type Item, type RegKey } from "@/lib/registries";
 import PenalPicker from "@/components/PenalPicker";
 import { RegistrySelect } from "@/components/registry";
@@ -78,6 +78,7 @@ export default function BoBuilder() {
   const [desfecho, setDesfecho] = useState(DESFECHOS[0]);
   const [fatosLivres, setFatosLivres] = useState("");
   const [relato, setRelato] = useState("");
+  const [formato, setFormato] = useState<BoFormato>("discord");
 
   const agora = useQuery({ queryKey: ["agora"], queryFn: () => apiGet<Agora>("/agora") });
   const codigo = useQuery({ queryKey: ["codigo-penal"], queryFn: () => apiGet<Artigo[]>("/codigo-penal"), staleTime: Infinity });
@@ -88,6 +89,7 @@ export default function BoBuilder() {
   const veiculos = useRegistry("veiculos");
   const tipos = useRegistry("tipos-ocorrencia");
   const materiais = useRegistry("materiais");
+  const situacoes = useRegistry("situacoes-veiculo");
 
   const set = <K extends keyof BoForm>(k: K, v: BoForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const find = (list: Item[] | undefined, id: string) => (list ?? []).find((x) => x.id === id);
@@ -101,6 +103,7 @@ export default function BoBuilder() {
   const vtr = find(viaturas.data, form.viaturaId);
   const tipo = find(tipos.data, form.tipoId);
   const veic = find(veiculos.data, form.veiculoId);
+  const situacao = find(situacoes.data, form.situacaoId);
   const envolvidos = form.envolvidos.map((id) => find(suspeitos.data, id)).filter((x): x is Item => Boolean(x));
   const pol = (id: string) => { const p = find(policiais.data, id); return p ? REGISTRIES.policiais.label(p) : ""; };
   const matLinhas = form.materiais
@@ -121,8 +124,8 @@ export default function BoBuilder() {
       historico: form.historico,
       materiais: matLinhas,
       envolvidos: envolvidos.map((s) => ({ nome: s.nome, id: s.rg })),
-      veiculo: { modelo: veic?.modelo ?? "", cor: veic?.cor ?? "", placa: veic?.placa ?? "", situacao: form.veiculoSituacao },
-  });
+      veiculo: { modelo: veic?.modelo ?? "", cor: veic?.cor ?? "", placa: veic?.placa ?? "", situacao: situacao?.nome ?? "" },
+  }, formato);
 
   const gerar = useMutation({
     mutationFn: () => {
@@ -161,7 +164,7 @@ export default function BoBuilder() {
         aux5: r.aux5 || f.aux5,
         envolvidos: r.suspeito_ids.length ? r.suspeito_ids : f.envolvidos,
         veiculoId: r.veiculo_id || f.veiculoId,
-        veiculoSituacao: r.veiculo_situacao || f.veiculoSituacao,
+        situacaoId: r.veiculo_situacao_id || f.situacaoId,
         materiais: r.materiais.length ? r.materiais.map((m) => ({ materialId: m.material_id, qtd: m.qtd })) : f.materiais,
         historico: r.historico || f.historico,
       }));
@@ -314,7 +317,7 @@ export default function BoBuilder() {
             </Button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800">
-            <Field label={envIds.length ? "Veículo (dos envolvidos)" : "Veículo"} className="sm:col-span-2">
+            <Field label={envIds.length ? "Veículo (dos envolvidos)" : "Veículo"} className="sm:col-span-3">
               <RegistrySelect
                 reg="veiculos" testid="bo-veiculo-select" value={form.veiculoId} allowNone
                 onChange={(id) => set("veiculoId", id)}
@@ -322,8 +325,8 @@ export default function BoBuilder() {
                 defaults={envIds[0] ? { suspeito_id: envIds[0] } : undefined}
               />
             </Field>
-            <Field label="Situação">
-              <Input data-testid="bo-veiculo-situacao-input" placeholder="Apreendido" value={form.veiculoSituacao} onChange={(e) => set("veiculoSituacao", e.target.value)} />
+            <Field label="Situação" className="sm:col-span-3">
+              <RegistrySelect reg="situacoes-veiculo" testid="bo-veiculo-situacao-select" value={form.situacaoId} allowNone onChange={(id) => set("situacaoId", id)} />
             </Field>
           </div>
         </Section>
@@ -409,6 +412,19 @@ export default function BoBuilder() {
             <Button size="sm" variant="outline" onClick={baixar} data-testid="bo-baixar-button"><Download className="size-4" /> .txt</Button>
             <Button size="sm" onClick={copiar} data-testid="bo-copiar-button" className="bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition-transform"><Copy className="size-4" /> Copiar B.O</Button>
           </div>
+        </div>
+        <div className="inline-flex rounded-md border border-slate-800 bg-slate-950/60 p-0.5" role="tablist">
+          {(["discord", "texto"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              data-testid={`bo-formato-${f}`}
+              onClick={() => setFormato(f)}
+              className={`px-3 py-1 text-xs font-semibold uppercase tracking-wider rounded transition-colors duration-150 ${formato === f ? "bg-blue-600 text-white" : "text-slate-400 hover:text-slate-100"}`}
+            >
+              {f === "discord" ? "Discord" : "Texto simples"}
+            </button>
+          ))}
         </div>
         <pre
           data-testid="bo-preview"

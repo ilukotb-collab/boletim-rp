@@ -7,7 +7,7 @@ import { REGISTRIES, useRegistry, type Item, type RegKey, type RegistryConfig } 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const NONE = "__none__";
@@ -109,10 +109,21 @@ export function RegistrySelect({
 }) {
   const config = REGISTRIES[reg];
   const list = useRegistry(reg);
+  const groupList = useRegistry(config.groupBy?.reg ?? reg);
   const [open, setOpen] = useState(false);
   const all = list.data ?? [];
   const items = (filter ? all.filter(filter) : all).slice();
-  if (reg === "tipos-ocorrencia" || reg === "materiais") items.sort((a, b) => a.nome.localeCompare(b.nome));
+  if (reg === "tipos-ocorrencia") items.sort((a, b) => a.nome.localeCompare(b.nome));
+  const sections = (its: Item[]) => {
+    const gb = config.groupBy;
+    if (!gb) return [{ title: "", items: its }];
+    const groups = groupList.data ?? [];
+    const ids = new Set(groups.map((g) => g.id));
+    return [
+      ...groups.map((g) => ({ title: g.nome, items: its.filter((it) => it[gb.key] === g.id) })),
+      { title: gb.noneLabel, items: its.filter((it) => !ids.has(it[gb.key])) },
+    ].filter((sec) => sec.items.length);
+  };
   const labelOf = (id: string) => {
     const it = all.find((x) => x.id === id);
     return it ? config.label(it) : placeholder;
@@ -128,8 +139,13 @@ export function RegistrySelect({
         </SelectTrigger>
         <SelectContent className="max-h-80">
           {(allowNone || !value) && <SelectItem value={NONE}>— {placeholder} —</SelectItem>}
-          {items.map((it) => (
-            <SelectItem key={it.id} value={it.id} data-testid={`${testid}-option-${it.id}`}>{config.label(it)}</SelectItem>
+          {sections(items).map((sec) => (
+            <SelectGroup key={sec.title || "_"}>
+              {sec.title && <SelectLabel className="text-amber-400 uppercase tracking-wider text-[10px]">{sec.title}</SelectLabel>}
+              {sec.items.map((it) => (
+                <SelectItem key={it.id} value={it.id} data-testid={`${testid}-option-${it.id}`}>{config.label(it)}</SelectItem>
+              ))}
+            </SelectGroup>
           ))}
           {items.length === 0 && <div className="px-2 py-1.5 text-sm text-slate-500">Nenhum cadastro</div>}
         </SelectContent>

@@ -13,7 +13,7 @@ from lib.db import db
 from lib.penal_code import PENAL_CODE
 from models.bo import (
     Agora, Artigo, Flags, Guarnicao, GuarnicaoIn, HistoricoRequest, HistoricoResponse,
-    Material, MaterialIn, MaterialQtd, Policial, PolicialIn, PreencherRequest, PreencherResponse,
+    Material, MaterialGrupo, MaterialGrupoIn, MaterialIn, MaterialQtd, Situacao, SituacaoIn, Policial, PolicialIn, PreencherRequest, PreencherResponse,
     Suspeito, SuspeitoIn, TipoOcorrencia, TipoOcorrenciaIn, Veiculo, VeiculoIn, Viatura, ViaturaIn,
 )
 
@@ -67,6 +67,8 @@ register_crud("suspeitos", "suspeitos", SuspeitoIn, Suspeito)
 register_crud("veiculos", "veiculos", VeiculoIn, Veiculo)
 register_crud("tipos-ocorrencia", "tipos_ocorrencia", TipoOcorrenciaIn, TipoOcorrencia)
 register_crud("materiais", "materiais", MaterialIn, Material)
+register_crud("material-grupos", "material_grupos", MaterialGrupoIn, MaterialGrupo)
+register_crud("situacoes-veiculo", "situacoes_veiculo", SituacaoIn, Situacao)
 
 
 # ---- IA ----
@@ -160,7 +162,7 @@ SCHEMA_PREENCHER = """{
   },
   "envolvidos": [{"id": "<id existente ou vazio>", "nome": "", "rg": ""}],
   "veiculo": {"id": "<id existente ou vazio>", "modelo": "", "cor": "", "placa": ""},
-  "veiculo_situacao": "<ex: Apreendido, Liberado, ou vazio>",
+  "veiculo_situacao": {"id": "<id da lista SITUAÇÕES ou vazio>", "nome": "<nome se nova>"},
   "materiais": [{"id": "<id existente ou vazio>", "nome": "", "qtd": "<ex: 02>"}],
   "artigos": ["<código do artigo, ex: 33, 155§2>"],
   "flags": {"ordem_parada_desobedecida": false, "fuga_veiculo": false, "direcao_perigosa": false,
@@ -214,6 +216,10 @@ async def preencher_bo(req: PreencherRequest):
     veics = await db.veiculos.find({}, proj).to_list(2000)
     tipos = await db.tipos_ocorrencia.find({}, proj).to_list(1000)
     mats = await db.materiais.find({}, proj).to_list(1000)
+    grupos = {g["id"]: g["nome"] for g in await db.material_grupos.find({}, proj).to_list(500)}
+    for m in mats:
+        m["grupo"] = grupos.get(m.get("grupo_id", ""), "item único")
+    sits = await db.situacoes_veiculo.find({}, proj).to_list(200)
 
     contexto = (
         f"GUARNIÇÕES (id | nome | corporação):\n{_fmt(guarn, ['nome', 'corporacao'])}\n\n"
@@ -222,7 +228,8 @@ async def preencher_bo(req: PreencherRequest):
         f"SUSPEITOS (id | nome | rg):\n{_fmt(susp, ['nome', 'rg'])}\n\n"
         f"VEÍCULOS (id | suspeito_id | modelo | cor | placa):\n{_fmt(veics, ['suspeito_id', 'modelo', 'cor', 'placa'])}\n\n"
         f"TIPOS DE OCORRÊNCIA (id | nome):\n{_fmt(tipos, ['nome'])}\n\n"
-        f"MATERIAIS (id | nome):\n{_fmt(mats, ['nome'])}\n\n"
+        f"MATERIAIS (id | nome | grupo):\n{_fmt(mats, ['nome', 'grupo'])}\n\n"
+        f"SITUAÇÕES DO VEÍCULO (id | nome):\n{_fmt(sits, ['nome'])}\n\n"
         "CÓDIGO PENAL (art | crime | detalhes):\n"
         + "\n".join(f"{a['art']} | {a['crime']} | {a['detalhes']}" for a in PENAL_CODE)
         + "\n\nDESFECHOS:\n" + "\n".join(DESFECHOS)
@@ -232,6 +239,13 @@ async def preencher_bo(req: PreencherRequest):
         "Use os cadastros fornecidos: sempre que algo do relato corresponder a um item existente, use o id dele. "
         "Só preencha nome/prefixo de novos itens quando não existir correspondente. Enquadre os artigos do "
         "código penal cabíveis aos fatos. Deixe campos vazios quando o relato não informar. "
+        "IMPORTANTE: 'viatura' é o veículo da POLÍCIA; 'veiculo', 'veiculo_situacao' e 'tipo_veiculo' referem-se "
+        "SOMENTE ao veículo do SUSPEITO. Se o relato não citar explicitamente um veículo do suspeito, deixe "
+        "'veiculo', 'veiculo_situacao' e 'tipo_veiculo' vazios e não mencione veículo do suspeito no histórico — "
+        "nunca copie o modelo/placa da viatura para o veículo do suspeito. Para materiais, escolha o item mais "
+        "específico da lista (ex.: 'Glock 18c' em vez de 'Pistolas'). Em 'tipo', SEMPRE escolha o id do TIPO DE "
+        "OCORRÊNCIA da lista que melhor corresponda ao fato principal (só crie um novo se nenhum servir). Nos "
+        "policiais, 'nome' é só o nome de guerra SEM a patente (ex.: patente 'Sgt PM', nome 'Rocha'). "
         "Responda SOMENTE com um JSON válido neste formato:\n" + SCHEMA_PREENCHER + "\n\n" + REGRAS_HISTORICO
     )
     data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}"))
@@ -255,7 +269,10 @@ async def preencher_bo(req: PreencherRequest):
 
     equipe = data.get("equipe") or {}
     for k in ("encarregado", "r2", "aux3", "aux4", "aux5"):
-        p = equipe.get(k) or {}
+        p = dict(equipe.get(k) or {})
+        pat, nome = str(p.get("patente") or "").strip(), str(p.get("nome") or "").strip()
+        if pat and nome.lower().startswith(pat.lower() + " "):
+            p["nome"] = nome[len(pat):].strip()  # evita "Sgt Sgt Rocha"
         pid = await _ensure("policiais", p, Policial, {"nome": p.get("nome", ""), "patente": p.get("patente", "")},
                             "nome", "Policial", criados)
         setattr(out, k, pid)
@@ -267,13 +284,23 @@ async def preencher_bo(req: PreencherRequest):
             out.suspeito_ids.append(sid)
 
     ve = data.get("veiculo") or {}
+    vtr_doc = next((x for x in viat if x["id"] == out.viatura_id), None) or {}
+    vtr_vals = {str(vtr_doc.get(k, "")).strip().lower() for k in ("prefixo", "modelo", "placa")} - {""}
+    if {str(ve.get(k, "")).strip().lower() for k in ("modelo", "placa")} & vtr_vals:
+        ve = {}  # a IA confundiu a viatura com o veículo do suspeito
     out.veiculo_id = await _ensure(
         "veiculos", ve, Veiculo,
         {"modelo": ve.get("modelo", ""), "cor": ve.get("cor", ""), "placa": ve.get("placa", ""),
          "suspeito_id": out.suspeito_ids[0] if out.suspeito_ids else ""},
         "modelo", "Veículo", criados,
     )
-    out.veiculo_situacao = str(data.get("veiculo_situacao") or "")
+    sv = data.get("veiculo_situacao") or {}
+    if isinstance(sv, str):
+        sv = {"nome": sv}
+    out.veiculo_situacao_id = (
+        await _ensure("situacoes_veiculo", sv, Situacao, {"nome": sv.get("nome", "")}, "nome", "Situação", criados)
+        if out.veiculo_id else ""
+    )
 
     for m in data.get("materiais") or []:
         mid = await _ensure("materiais", m, Material, {"nome": m.get("nome", "")}, "nome", "Material", criados)
@@ -287,6 +314,8 @@ async def preencher_bo(req: PreencherRequest):
     except Exception:
         out.flags = Flags()
     out.tipo_veiculo = str(data.get("tipo_veiculo") or "")
+    if any(v in out.tipo_veiculo.lower() for v in vtr_vals):
+        out.tipo_veiculo = ""
     out.desfecho = str(data.get("desfecho") or "")
     out.historico = str(data.get("historico") or "")
     out.criados = criados
