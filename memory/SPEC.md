@@ -19,3 +19,10 @@ Gerador de Boletim de Ocorrência para servidor GTA RP (PM, PC, GCM). Uso pessoa
 - Materiais: 6 grupos (Pistolas, Itens Ilegais, SubMetralhadora, Fuzil, Munições, Drogas) com 19 itens + 4 itens únicos; semeado uma vez (marcador app_meta key=materiais_v2).
 - /bo/preencher: veículo do suspeito nunca é copiado da viatura (guarda no backend); nome do policial sem patente.
 - Viaturas, policiais, suspeitos, veículos começam vazios.
+
+## Autenticação (custom, NÃO gerenciada pela Emergent)
+- Login por usuário + senha (bcrypt), JWT em cookie httpOnly `access_token` (7 dias). Sem cadastro público: só o admin cria usuários em `/usuarios`.
+- Roles: `admin` (gerencia usuários) e `policial`. Todas as rotas do B.O exigem login; /api/usuarios exige admin (checado no servidor).
+- Admin semeado de ADMIN_USERNAME/ADMIN_PASSWORD (.env) apenas se não existir. Proteções: não remover a si mesmo nem o último admin ativo; 5 erros → bloqueio 15 min.
+- Usuário pode trocar a própria senha (menu → Alterar senha). Cadastros (viaturas, suspeitos etc.) são compartilhados entre todos os usuários.
+- Credenciais: ver memory/test_credentials.md.

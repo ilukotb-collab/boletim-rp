@@ -26,6 +26,11 @@ INDEXES: dict[str, list[IndexModel]] = {
     "veiculos": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "tipos_ocorrencia": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "materiais": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "users": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("username_lower", ASCENDING)], name="username_lower", unique=True),
+    ],
+    "login_attempts": [IndexModel([("key", ASCENDING)], name="key", unique=True)],
     "material_grupos": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "situacoes_veiculo": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
 }

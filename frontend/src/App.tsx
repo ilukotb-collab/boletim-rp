@@ -1,17 +1,25 @@
 import { Routes, Route } from "react-router-dom";
 import AppShell from "@/components/AppShell";
+import { Toaster } from "@/components/ui/sonner";
 import BoBuilder from "@/pages/BoBuilder";
 import Cadastros from "@/pages/Cadastros";
+import Login from "@/pages/Login";
+import Usuarios from "@/pages/Usuarios";
 
 // One <Route> per page in src/pages; BrowserRouter already wraps this in main.tsx.
 export default function App() {
   return (
-    <Routes>
-      <Route element={<AppShell />}>
-        <Route path="/" element={<BoBuilder />} />
-        <Route path="/cadastros" element={<Cadastros />} />
-        <Route path="*" element={<BoBuilder />} />
-      </Route>
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<AppShell />}>
+          <Route path="/" element={<BoBuilder />} />
+          <Route path="/cadastros" element={<Cadastros />} />
+          <Route path="/usuarios" element={<Usuarios />} />
+          <Route path="*" element={<BoBuilder />} />
+        </Route>
+      </Routes>
+      <Toaster richColors theme="dark" />
+    </>
   );
 }

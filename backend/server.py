@@ -26,6 +26,8 @@ async def lifespan(app: FastAPI):
     from lib.seed_defaults import seed_defaults
     try:
         await seed_defaults()
+        from lib.auth import seed_admin
+        await seed_admin()
     except Exception as exc:  # never block boot on seed
         logging.getLogger(__name__).error("seed_defaults: %s", exc)
     yield
@@ -68,8 +70,13 @@ async def get_status_checks():
     status_checks = await db.status_checks.find().to_list(1000)
     return [StatusCheck(**status_check) for status_check in status_checks]
 
+from fastapi import Depends  # noqa: E402
+from lib.auth import get_current_user  # noqa: E402
+from routers.auth import router as auth_router  # noqa: E402
 from routers.bo import router as bo_router  # noqa: E402
-api_router.include_router(bo_router)
+api_router.include_router(auth_router)
+# todas as rotas do B.O exigem login
+api_router.include_router(bo_router, dependencies=[Depends(get_current_user)])
 
 # Include the router in the main app
 app.include_router(api_router)
