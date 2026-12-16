@@ -1,13 +1,12 @@
 import json
 import os
 import re
-import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from emergentintegrations.llm.chat import LlmChat, UserMessage
+from openai import AsyncOpenAI
 
 from lib.db import db
 from lib.penal_code import PENAL_CODE
@@ -113,11 +112,23 @@ def _sim(v: bool) -> str:
 
 
 async def _llm(system: str, text: str) -> str:
-    chat = LlmChat(
-        api_key=os.environ["EMERGENT_LLM_KEY"], session_id=str(uuid.uuid4()), system_message=system,
-    ).with_model("openai", "gpt-5.2")
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        raise HTTPException(500, "A variável OPENAI_API_KEY não está configurada no servidor")
+
     try:
-        return (await chat.send_message(UserMessage(text=text))).strip()
+        async with AsyncOpenAI(api_key=api_key) as client:
+            response = await client.responses.create(
+                model="gpt-5.2",
+                instructions=system,
+                input=text,
+            )
+        result = (response.output_text or "").strip()
+        if not result:
+            raise HTTPException(502, "A OpenAI retornou uma resposta vazia")
+        return result
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(502, f"Falha na IA: {exc}")
 
