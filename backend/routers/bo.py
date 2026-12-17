@@ -112,29 +112,21 @@ def _sim(v: bool) -> str:
     return "SIM" if v else "NÃO"
 
 
-async def _llm(system: str, text: str, *, json_output: bool = False) -> str:
+async def _llm(system: str, text: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(500, "GEMINI_API_KEY não configurada no servidor")
 
-    # Modelo e limites podem ser ajustados no Render sem novo commit.
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
     client = genai.Client(api_key=api_key).aio
     try:
-        config_args = {
-            "system_instruction": system,
-            "temperature": 0.1,
-            "max_output_tokens": 4096 if json_output else 1200,
-            # Reduz o raciocínio interno para tarefas objetivas do boletim.
-            "thinking_config": types.ThinkingConfig(thinking_level="LOW"),
-        }
-        if json_output:
-            config_args["response_mime_type"] = "application/json"
-
         response = await client.models.generate_content(
             model=model,
             contents=text,
-            config=types.GenerateContentConfig(**config_args),
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                temperature=0.2,
+            ),
         )
         result = (response.text or "").strip()
         if not result:
@@ -143,6 +135,7 @@ async def _llm(system: str, text: str, *, json_output: bool = False) -> str:
     except HTTPException:
         raise
     except Exception as exc:
+        # Registra o erro no Render sem expor a chave ao usuário.
         import logging
         logging.exception("Falha ao consultar a API do Gemini")
         raise HTTPException(
@@ -240,23 +233,17 @@ def _fmt(docs: list[dict], fields: list[str]) -> str:
 @router.post("/bo/preencher", response_model=PreencherResponse)
 async def preencher_bo(req: PreencherRequest):
     proj = {"_id": 0}
-    import asyncio
-
-    # Consultas independentes ao MongoDB em paralelo reduzem a espera antes da IA.
-    guarn, viat, pols, susp, veics, tipos, mats, grupos_docs, sits = await asyncio.gather(
-        db.guarnicoes.find({}, proj).to_list(500),
-        db.viaturas.find({}, proj).to_list(1000),
-        db.policiais.find({}, proj).to_list(1000),
-        db.suspeitos.find({}, proj).to_list(2000),
-        db.veiculos.find({}, proj).to_list(2000),
-        db.tipos_ocorrencia.find({}, proj).to_list(1000),
-        db.materiais.find({}, proj).to_list(1000),
-        db.material_grupos.find({}, proj).to_list(500),
-        db.situacoes_veiculo.find({}, proj).to_list(200),
-    )
-    grupos = {g["id"]: g["nome"] for g in grupos_docs}
+    guarn = await db.guarnicoes.find({}, proj).to_list(500)
+    viat = await db.viaturas.find({}, proj).to_list(1000)
+    pols = await db.policiais.find({}, proj).to_list(1000)
+    susp = await db.suspeitos.find({}, proj).to_list(2000)
+    veics = await db.veiculos.find({}, proj).to_list(2000)
+    tipos = await db.tipos_ocorrencia.find({}, proj).to_list(1000)
+    mats = await db.materiais.find({}, proj).to_list(1000)
+    grupos = {g["id"]: g["nome"] for g in await db.material_grupos.find({}, proj).to_list(500)}
     for m in mats:
         m["grupo"] = grupos.get(m.get("grupo_id", ""), "item único")
+    sits = await db.situacoes_veiculo.find({}, proj).to_list(200)
 
     contexto = (
         f"GUARNIÇÕES (id | nome | corporação):\n{_fmt(guarn, ['nome', 'corporacao'])}\n\n"
@@ -285,7 +272,7 @@ async def preencher_bo(req: PreencherRequest):
         "policiais, 'nome' é só o nome de guerra SEM a patente (ex.: patente 'Sgt PM', nome 'Rocha'). "
         "Responda SOMENTE com um JSON válido neste formato:\n" + SCHEMA_PREENCHER + "\n\n" + REGRAS_HISTORICO
     )
-    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}", json_output=True))
+    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}"))
 
     criados: list[str] = []
     out = PreencherResponse()
