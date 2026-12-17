@@ -6,7 +6,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from openai import AsyncOpenAI
+from google import genai
+from google.genai import types
 
 from lib.db import db
 from lib.penal_code import PENAL_CODE
@@ -112,26 +113,37 @@ def _sim(v: bool) -> str:
 
 
 async def _llm(system: str, text: str) -> str:
-    api_key = os.environ.get("OPENAI_API_KEY")
+    api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        raise HTTPException(500, "OPENAI_API_KEY não configurada no servidor")
+        raise HTTPException(500, "GEMINI_API_KEY não configurada no servidor")
 
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+    client = genai.Client(api_key=api_key).aio
     try:
-        client = AsyncOpenAI(api_key=api_key)
-        response = await client.responses.create(
-            model="gpt-5.2",
-            instructions=system,
-            input=text,
+        response = await client.models.generate_content(
+            model=model,
+            contents=text,
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                temperature=0.2,
+            ),
         )
-        result = (response.output_text or "").strip()
+        result = (response.text or "").strip()
         if not result:
-            raise HTTPException(502, "A OpenAI retornou uma resposta vazia")
+            raise HTTPException(502, "O Gemini retornou uma resposta vazia")
         return result
     except HTTPException:
         raise
-    except Exception:
-        # Não expõe detalhes da chave, da requisição ou da conta nos erros da API.
-        raise HTTPException(502, "Falha ao consultar a API da OpenAI. Verifique a chave, o modelo e o saldo da conta.")
+    except Exception as exc:
+        # Registra o erro no Render sem expor a chave ao usuário.
+        import logging
+        logging.exception("Falha ao consultar a API do Gemini")
+        raise HTTPException(
+            502,
+            "Falha ao consultar a API do Gemini. Verifique a chave, o modelo e os limites da conta.",
+        ) from exc
+    finally:
+        await client.aclose()
 
 
 @router.post("/historico/gerar", response_model=HistoricoResponse)
