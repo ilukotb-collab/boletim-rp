@@ -3,11 +3,11 @@ import os
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from emergentintegrations import LlmChat, UserMessage
+from google import genai
+from google.genai import types
 
 from lib.db import db
 from lib.penal_code import PENAL_CODE
@@ -113,44 +113,44 @@ def _sim(v: bool) -> str:
 
 
 async def _llm(system: str, text: str, *, json_output: bool = False) -> str:
-    """Consulta a IA pela Universal LLM Key da Emergent."""
-    api_key = os.environ.get("EMERGENT_API_KEY") or os.environ.get("UNIVERSAL_LLM_KEY")
+    api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        raise HTTPException(
-            500,
-            "EMERGENT_API_KEY não configurada no servidor. Configure a Universal LLM Key da Emergent.",
-        )
+        raise HTTPException(500, "GEMINI_API_KEY não configurada no servidor")
 
-    provider = os.environ.get("EMERGENT_PROVIDER", "gemini")
-    model = os.environ.get("EMERGENT_MODEL", "gemini-2.5-flash")
-    params = {"temperature": 0.1, "max_tokens": 4096 if json_output else 1200}
-    if json_output:
-        params["response_format"] = {"type": "json_object"}
-
-    chat = (
-        LlmChat(
-            api_key=api_key,
-            session_id=str(uuid4()),
-            system_message=system,
-        )
-        .with_model(provider, model)
-        .with_params(**params)
-    )
-
+    # Modelo e limites podem ser ajustados no Render sem novo commit.
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+    client = genai.Client(api_key=api_key).aio
     try:
-        result = (await chat.send_message(UserMessage(text=text)) or "").strip()
+        config_args = {
+            "system_instruction": system,
+            "temperature": 0.1,
+            "max_output_tokens": 4096 if json_output else 1200,
+            # Reduz o raciocínio interno para tarefas objetivas do boletim.
+            "thinking_config": types.ThinkingConfig(thinking_level="LOW"),
+        }
+        if json_output:
+            config_args["response_mime_type"] = "application/json"
+
+        response = await client.models.generate_content(
+            model=model,
+            contents=text,
+            config=types.GenerateContentConfig(**config_args),
+        )
+        result = (response.text or "").strip()
         if not result:
-            raise HTTPException(502, "A IA da Emergent retornou uma resposta vazia")
+            raise HTTPException(502, "O Gemini retornou uma resposta vazia")
         return result
     except HTTPException:
         raise
     except Exception as exc:
         import logging
-        logging.exception("Falha ao consultar a IA da Emergent")
+        logging.exception("Falha ao consultar a API do Gemini")
         raise HTTPException(
             502,
-            "Falha ao consultar a IA da Emergent. Verifique a Universal LLM Key, o modelo e os créditos da conta.",
+            "Falha ao consultar a API do Gemini. Verifique a chave, o modelo e os limites da conta.",
         ) from exc
+    finally:
+        await client.aclose()
 
 
 @router.post("/historico/gerar", response_model=HistoricoResponse)
