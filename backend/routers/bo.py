@@ -1,13 +1,13 @@
 import json
 import os
 import re
-import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations import LlmChat, UserMessage
 
 from lib.db import db
 from lib.penal_code import PENAL_CODE
@@ -112,14 +112,45 @@ def _sim(v: bool) -> str:
     return "SIM" if v else "NÃO"
 
 
-async def _llm(system: str, text: str) -> str:
-    chat = LlmChat(
-        api_key=os.environ["EMERGENT_LLM_KEY"], session_id=str(uuid.uuid4()), system_message=system,
-    ).with_model("openai", "gpt-5.2")
+async def _llm(system: str, text: str, *, json_output: bool = False) -> str:
+    """Consulta a IA pela Universal LLM Key da Emergent."""
+    api_key = os.environ.get("EMERGENT_API_KEY") or os.environ.get("UNIVERSAL_LLM_KEY")
+    if not api_key:
+        raise HTTPException(
+            500,
+            "EMERGENT_API_KEY não configurada no servidor. Configure a Universal LLM Key da Emergent.",
+        )
+
+    provider = os.environ.get("EMERGENT_PROVIDER", "gemini")
+    model = os.environ.get("EMERGENT_MODEL", "gemini-2.5-flash")
+    params = {"temperature": 0.1, "max_tokens": 4096 if json_output else 1200}
+    if json_output:
+        params["response_format"] = {"type": "json_object"}
+
+    chat = (
+        LlmChat(
+            api_key=api_key,
+            session_id=str(uuid4()),
+            system_message=system,
+        )
+        .with_model(provider, model)
+        .with_params(**params)
+    )
+
     try:
-        return (await chat.send_message(UserMessage(text=text))).strip()
+        result = (await chat.send_message(UserMessage(text=text)) or "").strip()
+        if not result:
+            raise HTTPException(502, "A IA da Emergent retornou uma resposta vazia")
+        return result
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(502, f"Falha na IA: {exc}")
+        import logging
+        logging.exception("Falha ao consultar a IA da Emergent")
+        raise HTTPException(
+            502,
+            "Falha ao consultar a IA da Emergent. Verifique a Universal LLM Key, o modelo e os créditos da conta.",
+        ) from exc
 
 
 @router.post("/historico/gerar", response_model=HistoricoResponse)
@@ -209,17 +240,23 @@ def _fmt(docs: list[dict], fields: list[str]) -> str:
 @router.post("/bo/preencher", response_model=PreencherResponse)
 async def preencher_bo(req: PreencherRequest):
     proj = {"_id": 0}
-    guarn = await db.guarnicoes.find({}, proj).to_list(500)
-    viat = await db.viaturas.find({}, proj).to_list(1000)
-    pols = await db.policiais.find({}, proj).to_list(1000)
-    susp = await db.suspeitos.find({}, proj).to_list(2000)
-    veics = await db.veiculos.find({}, proj).to_list(2000)
-    tipos = await db.tipos_ocorrencia.find({}, proj).to_list(1000)
-    mats = await db.materiais.find({}, proj).to_list(1000)
-    grupos = {g["id"]: g["nome"] for g in await db.material_grupos.find({}, proj).to_list(500)}
+    import asyncio
+
+    # Consultas independentes ao MongoDB em paralelo reduzem a espera antes da IA.
+    guarn, viat, pols, susp, veics, tipos, mats, grupos_docs, sits = await asyncio.gather(
+        db.guarnicoes.find({}, proj).to_list(500),
+        db.viaturas.find({}, proj).to_list(1000),
+        db.policiais.find({}, proj).to_list(1000),
+        db.suspeitos.find({}, proj).to_list(2000),
+        db.veiculos.find({}, proj).to_list(2000),
+        db.tipos_ocorrencia.find({}, proj).to_list(1000),
+        db.materiais.find({}, proj).to_list(1000),
+        db.material_grupos.find({}, proj).to_list(500),
+        db.situacoes_veiculo.find({}, proj).to_list(200),
+    )
+    grupos = {g["id"]: g["nome"] for g in grupos_docs}
     for m in mats:
         m["grupo"] = grupos.get(m.get("grupo_id", ""), "item único")
-    sits = await db.situacoes_veiculo.find({}, proj).to_list(200)
 
     contexto = (
         f"GUARNIÇÕES (id | nome | corporação):\n{_fmt(guarn, ['nome', 'corporacao'])}\n\n"
@@ -248,7 +285,7 @@ async def preencher_bo(req: PreencherRequest):
         "policiais, 'nome' é só o nome de guerra SEM a patente (ex.: patente 'Sgt PM', nome 'Rocha'). "
         "Responda SOMENTE com um JSON válido neste formato:\n" + SCHEMA_PREENCHER + "\n\n" + REGRAS_HISTORICO
     )
-    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}"))
+    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}", json_output=True))
 
     criados: list[str] = []
     out = PreencherResponse()
