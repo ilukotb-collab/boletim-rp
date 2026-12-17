@@ -114,23 +114,24 @@ def _sim(v: bool) -> str:
 async def _llm(system: str, text: str) -> str:
     api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
-        raise HTTPException(500, "A variável OPENAI_API_KEY não está configurada no servidor")
+        raise HTTPException(500, "OPENAI_API_KEY não configurada no servidor")
 
     try:
-        async with AsyncOpenAI(api_key=api_key) as client:
-            response = await client.responses.create(
-                model="gpt-5.2",
-                instructions=system,
-                input=text,
-            )
+        client = AsyncOpenAI(api_key=api_key)
+        response = await client.responses.create(
+            model="gpt-5.2",
+            instructions=system,
+            input=text,
+        )
         result = (response.output_text or "").strip()
         if not result:
             raise HTTPException(502, "A OpenAI retornou uma resposta vazia")
         return result
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(502, f"Falha na IA: {exc}")
+    except Exception:
+        # Não expõe detalhes da chave, da requisição ou da conta nos erros da API.
+        raise HTTPException(502, "Falha ao consultar a API da OpenAI. Verifique a chave, o modelo e o saldo da conta.")
 
 
 @router.post("/historico/gerar", response_model=HistoricoResponse)
