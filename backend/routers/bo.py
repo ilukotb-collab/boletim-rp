@@ -323,9 +323,8 @@ async def _cloudflare_generate(system: str, text: str, *, json_mode: bool = Fals
     if not re.fullmatch(r"@cf/[A-Za-z0-9._/-]{3,160}", model) or ".." in model:
         raise RuntimeError("CLOUDFLARE_AI_MODEL inválido")
 
-    # GLM-4.7-Flash não consta na lista de modelos compatíveis com JSON Mode
-    # estruturado; nesse caminho pedimos JSON estrito por instrução e validamos
-    # a resposta com _parse_json antes de persistir qualquer dado.
+    # O GLM-4.7-Flash aceita response_format=json_object. Ainda validamos
+    # a resposta no backend com _parse_json antes de usar qualquer dado.
     user_content = text
     if json_mode:
         user_content += "\n\nResponda exclusivamente com um objeto JSON válido. Não use markdown, cercas de código, comentários ou texto antes/depois do JSON."
@@ -336,9 +335,20 @@ async def _cloudflare_generate(system: str, text: str, *, json_mode: bool = Fals
             {"role": "user", "content": user_content},
         ],
         "temperature": 0.1 if json_mode else 0.2,
-        "max_completion_tokens": 4096 if json_mode else 1800,
+        # O GLM-4.7-Flash tem raciocínio habilitado por padrão. Para tarefas
+        # objetivas, desligamos o pensamento interno e pedimos resposta direta.
+        "reasoning_effort": None,
+        "chat_template_kwargs": {
+            "enable_thinking": False,
+            "clear_thinking": True,
+        },
+        # Limites menores reduzem latência e mantêm espaço suficiente para
+        # o JSON do BO e para um histórico de poucos parágrafos.
+        "max_completion_tokens": 1600 if json_mode else 800,
         "stream": False,
     }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
     response = await _get_cloudflare_client().post(
         url,
@@ -386,16 +396,27 @@ async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
 
     # Reserva uma janela própria para a contingência. O Gemini continua sendo
     # prioritário; a Cloudflare só é chamada quando ele falha ou não está configurado.
-    gemini_total_timeout = max(8, min(int(os.environ.get("GEMINI_TOTAL_TIMEOUT_SECONDS", "38")), 50))
-    per_model_timeout = max(6, min(int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "12")), 25))
-    cf_timeout = max(5, min(int(os.environ.get("CLOUDFLARE_AI_TIMEOUT_SECONDS", "22")), 25))
+    # Reserva uma janela curta para o Gemini e passa cedo à Cloudflare.
+    # Os valores configurados no Render nunca podem elevar esses limites além
+    # do teto, evitando que uma sequência de modelos ultrapasse o timeout HTTP.
+    gemini_total_timeout = max(8, min(int(os.environ.get("GEMINI_TOTAL_TIMEOUT_SECONDS", "16")), 20))
+    per_model_timeout = max(5, min(int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "8")), 10))
+    cf_timeout = max(8, min(int(os.environ.get("CLOUDFLARE_AI_TIMEOUT_SECONDS", "22")), 25))
 
     last_error: Exception | None = None
     last_status: int | None = None
     saw_timeout = False
 
     if api_key:
-        models = _gemini_model_candidates()
+        # No máximo um modelo principal e um fallback Gemini. A contingência
+        # Cloudflare deve ser acionada rapidamente se os dois estiverem lentos.
+        all_models = _gemini_model_candidates()
+        models = all_models[:2]
+        if len(all_models) > len(models):
+            logger.info(
+                "Cadeia Gemini limitada a dois modelos por requisição; demais modelos ficam para configuração futura: %s",
+                ", ".join(all_models[2:]),
+            )
         client = _get_genai_client(api_key).aio
         config_args = {
             "system_instruction": system,
@@ -462,19 +483,27 @@ async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
         logger.warning("GEMINI_API_KEY ausente; tentando diretamente Cloudflare Workers AI")
 
     if cloudflare_account and cloudflare_token:
+        cf_started = asyncio.get_running_loop().time()
         try:
             result = await asyncio.wait_for(
                 _cloudflare_generate(system, text, json_mode=json_mode),
                 timeout=cf_timeout,
             )
             logger.warning(
-                "Resposta gerada pela contingência Cloudflare Workers AI (modelo %s)",
+                "Resposta gerada pela contingência Cloudflare Workers AI em %.2fs (modelo %s)",
+                asyncio.get_running_loop().time() - cf_started,
                 os.environ.get("CLOUDFLARE_AI_MODEL", "@cf/zai-org/glm-4.7-flash"),
             )
             return result
         except asyncio.TimeoutError as exc:
             last_error = exc
-            logger.error("Timeout Cloudflare Workers AI após %.1fs", cf_timeout)
+            elapsed = asyncio.get_running_loop().time() - cf_started
+            logger.error(
+                "Timeout Cloudflare Workers AI após %.1fs (limite %.1fs, modelo %s). O modelo não entregou resposta a tempo.",
+                elapsed,
+                cf_timeout,
+                os.environ.get("CLOUDFLARE_AI_MODEL", "@cf/zai-org/glm-4.7-flash"),
+            )
         except Exception as exc:
             last_error = exc
             status_match = re.search(r"HTTP (\d{3})", str(exc))
