@@ -194,3 +194,8 @@ local-run instructions above.
   Vite HMR for the frontend); no rebuild step needed for normal iteration. A
   restart is still needed after changing `.env`, `requirements.txt`, or
   `vite.config.ts`.
+
+
+## IA: Gemini + contingência gratuita Cloudflare
+
+A configuração da Cloudflare Workers AI está documentada em [`CONFIGURAR_CLOUDFLARE_WORKERS_AI.md`](./CONFIGURAR_CLOUDFLARE_WORKERS_AI.md). O Gemini permanece como principal. Para ativar o fallback, adicione `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` nas variáveis privadas do Render. O fallback usa `@cf/zai-org/glm-4.7-flash` por padrão e deve permanecer no plano Workers Free para respeitar a exigência de custo zero.

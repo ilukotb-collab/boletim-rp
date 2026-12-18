@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
+import httpx
 
 from lib.auth import get_current_user, require_admin
 from lib.db import db
@@ -197,6 +198,7 @@ def _sim(v: bool) -> str:
 
 
 _GENAI_CLIENTS: dict[str, genai.Client] = {}
+_CLOUDFLARE_CLIENT: httpx.AsyncClient | None = None
 
 
 def _get_genai_client(api_key: str) -> genai.Client:
@@ -207,13 +209,30 @@ def _get_genai_client(api_key: str) -> genai.Client:
     return client
 
 
+def _get_cloudflare_client() -> httpx.AsyncClient:
+    global _CLOUDFLARE_CLIENT
+    if _CLOUDFLARE_CLIENT is None or _CLOUDFLARE_CLIENT.is_closed:
+        _CLOUDFLARE_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(22.0, connect=5.0),
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+        )
+    return _CLOUDFLARE_CLIENT
+
+
 async def close_ai_client() -> None:
+    global _CLOUDFLARE_CLIENT
     for client in list(_GENAI_CLIENTS.values()):
         try:
             await client.aio.aclose()
         except Exception:
             logger.exception("Falha ao encerrar cliente Gemini")
     _GENAI_CLIENTS.clear()
+    if _CLOUDFLARE_CLIENT is not None:
+        try:
+            await _CLOUDFLARE_CLIENT.aclose()
+        except Exception:
+            logger.exception("Falha ao encerrar cliente Cloudflare Workers AI")
+        _CLOUDFLARE_CLIENT = None
 
 
 def _normalize_gemini_model(value: str | None) -> str | None:
@@ -287,111 +306,210 @@ def _gemini_status_code(exc: Exception) -> int | None:
     return None
 
 
-async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise HTTPException(500, "GEMINI_API_KEY não configurada no servidor")
+async def _cloudflare_generate(system: str, text: str, *, json_mode: bool = False) -> str:
+    """Gera texto pelo Workers AI; usa somente o modelo configurado na conta.
 
-    models = _gemini_model_candidates()
-    # Um limite por modelo permite trocar de provedor/modelo quando um deles está
-    # sobrecarregado, sem deixar a requisição inteira presa por 45 segundos.
-    per_model_timeout = max(8, min(int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "18")), 30))
-    total_timeout = max(
-        per_model_timeout,
-        min(int(os.environ.get("GEMINI_TOTAL_TIMEOUT_SECONDS", "48")), 60),
-    )
-    client = _get_genai_client(api_key).aio
-    config_args = {
-        "system_instruction": system,
-        "temperature": 0.2,
-        # Extração e redação factual não precisam de raciocínio profundo.
-        "thinking_config": types.ThinkingConfig(thinking_level="LOW"),
-    }
+    A chamada só ocorre quando Account ID e API Token estiverem presentes.
+    No plano Workers Free, o limite diário é imposto pela própria Cloudflare.
+    """
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    api_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    model = os.environ.get("CLOUDFLARE_AI_MODEL", "@cf/zai-org/glm-4.7-flash").strip()
+
+    if not account_id or not api_token:
+        raise RuntimeError("Cloudflare não configurada: faltam CLOUDFLARE_ACCOUNT_ID e/ou CLOUDFLARE_API_TOKEN")
+    if not re.fullmatch(r"[A-Fa-f0-9]{32}", account_id):
+        raise RuntimeError("CLOUDFLARE_ACCOUNT_ID inválido: informe o Account ID de 32 caracteres")
+    if not re.fullmatch(r"@cf/[A-Za-z0-9._/-]{3,160}", model) or ".." in model:
+        raise RuntimeError("CLOUDFLARE_AI_MODEL inválido")
+
+    # GLM-4.7-Flash não consta na lista de modelos compatíveis com JSON Mode
+    # estruturado; nesse caminho pedimos JSON estrito por instrução e validamos
+    # a resposta com _parse_json antes de persistir qualquer dado.
+    user_content = text
     if json_mode:
-        config_args["response_mime_type"] = "application/json"
-    config = types.GenerateContentConfig(**config_args)
+        user_content += "\n\nResponda exclusivamente com um objeto JSON válido. Não use markdown, cercas de código, comentários ou texto antes/depois do JSON."
 
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + total_timeout
+    payload = {
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_content},
+        ],
+        "temperature": 0.1 if json_mode else 0.2,
+        "max_completion_tokens": 4096 if json_mode else 1800,
+        "stream": False,
+    }
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+    response = await _get_cloudflare_client().post(
+        url,
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=httpx.Timeout(22.0, connect=5.0),
+    )
+
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+
+    if response.is_error or body.get("success") is False:
+        errors = body.get("errors") or []
+        detail = "; ".join(
+            str(item.get("message") or item.get("code") or item)
+            for item in errors[:2]
+            if isinstance(item, dict)
+        ) or response.text[:300]
+        raise RuntimeError(f"Cloudflare Workers AI HTTP {response.status_code}: {detail[:500]}")
+
+    result = body.get("result") or {}
+    generated = result.get("response") if isinstance(result, dict) else None
+    if not generated and isinstance(result, dict):
+        # Compatibilidade com respostas no formato Chat Completions.
+        choices = result.get("choices") or []
+        if choices:
+            generated = (choices[0].get("message") or {}).get("content")
+    generated = str(generated or "").strip()
+    if not generated:
+        raise RuntimeError("Cloudflare Workers AI retornou uma resposta vazia ou em formato inesperado")
+    return generated
+
+
+async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    cloudflare_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cloudflare_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+
+    # Reserva uma janela própria para a contingência. O Gemini continua sendo
+    # prioritário; a Cloudflare só é chamada quando ele falha ou não está configurado.
+    gemini_total_timeout = max(8, min(int(os.environ.get("GEMINI_TOTAL_TIMEOUT_SECONDS", "38")), 50))
+    per_model_timeout = max(6, min(int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "12")), 25))
+    cf_timeout = max(5, min(int(os.environ.get("CLOUDFLARE_AI_TIMEOUT_SECONDS", "22")), 25))
+
     last_error: Exception | None = None
     last_status: int | None = None
     saw_timeout = False
 
-    for index, model in enumerate(models):
-        remaining = deadline - loop.time()
-        if remaining <= 1:
-            break
-        timeout = min(per_model_timeout, remaining)
-        try:
-            response = await asyncio.wait_for(
-                client.models.generate_content(model=model, contents=text, config=config),
-                timeout=timeout,
-            )
-            result = (response.text or "").strip()
-            if result:
-                if index:
-                    logger.warning(
-                        "Gemini respondeu usando modelo alternativo %s (principal: %s)",
-                        model,
-                        models[0],
-                    )
-                return result
-            last_error = RuntimeError(f"O modelo {model} retornou resposta vazia")
-            logger.warning("Gemini retornou resposta vazia (modelo %s); tentando alternativa", model)
-        except asyncio.TimeoutError as exc:
-            saw_timeout = True
-            last_error = exc
-            logger.warning("Timeout Gemini após %.1fs (modelo %s); tentando alternativa", timeout, model)
-        except Exception as exc:
-            status = _gemini_status_code(exc)
-            last_error = exc
-            last_status = status
-            # Erro 400 de nome de modelo também pode ser recuperado usando fallback.
-            # Outros 400 (payload inválido) continuam sendo erros não recuperáveis.
-            model_name_error = status == 400 and _is_gemini_model_name_error(exc)
-            retryable = model_name_error or status in {404, 408, 429, 500, 502, 503, 504} or status is None
-            if not retryable:
-                logger.exception("Erro não recuperável ao consultar Gemini (modelo %s)", model)
-                if status in {401, 403}:
-                    raise HTTPException(
-                        502,
-                        "A chave do Gemini foi recusada. Verifique GEMINI_API_KEY e as permissões do projeto.",
-                    ) from exc
-                raise HTTPException(
-                    502,
-                    "Falha ao consultar a IA. Verifique a configuração do Gemini e tente novamente.",
-                ) from exc
-            logger.warning(
-                "Gemini falhou (modelo %s, HTTP %s%s); tentando próximo modelo: %s",
-                model,
-                status or "erro de conexão",
-                ", ID de modelo inválido" if model_name_error else "",
-                str(exc)[:300],
-            )
+    if api_key:
+        models = _gemini_model_candidates()
+        client = _get_genai_client(api_key).aio
+        config_args = {
+            "system_instruction": system,
+            "temperature": 0.2,
+            "thinking_config": types.ThinkingConfig(thinking_level="LOW"),
+        }
+        if json_mode:
+            config_args["response_mime_type"] = "application/json"
+        config = types.GenerateContentConfig(**config_args)
 
-        # Pequeno backoff entre modelos evita disparar várias chamadas simultâneas
-        # durante uma oscilação do serviço. O SDK também possui política de retry.
-        if index < len(models) - 1 and loop.time() < deadline - 1:
-            await asyncio.sleep(min(0.5 * (2 ** index), 1.5))
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + gemini_total_timeout
+        for index, model in enumerate(models):
+            remaining = deadline - loop.time()
+            if remaining <= 1:
+                break
+            timeout = min(per_model_timeout, remaining)
+            try:
+                response = await asyncio.wait_for(
+                    client.models.generate_content(model=model, contents=text, config=config),
+                    timeout=timeout,
+                )
+                result = (response.text or "").strip()
+                if result:
+                    if index:
+                        logger.warning(
+                            "Gemini respondeu usando modelo alternativo %s (principal: %s)",
+                            model, models[0],
+                        )
+                    return result
+                last_error = RuntimeError(f"O modelo {model} retornou resposta vazia")
+                logger.warning("Gemini retornou resposta vazia (modelo %s); tentando alternativa", model)
+            except asyncio.TimeoutError as exc:
+                saw_timeout = True
+                last_error = exc
+                logger.warning("Timeout Gemini após %.1fs (modelo %s); tentando alternativa", timeout, model)
+            except Exception as exc:
+                status = _gemini_status_code(exc)
+                last_error = exc
+                last_status = status
+                model_name_error = status == 400 and _is_gemini_model_name_error(exc)
+                retryable = model_name_error or status in {400, 401, 403, 404, 408, 429, 500, 502, 503, 504} or status is None
+                logger.warning(
+                    "Gemini falhou (modelo %s, HTTP %s%s); %sCloudflare será considerada: %s",
+                    model,
+                    status or "erro de conexão",
+                    ", ID de modelo inválido" if model_name_error else "",
+                    "tentando próximo modelo; " if retryable else "",
+                    str(exc)[:300],
+                )
+                # Problemas de autenticação/payload não melhoram trocando o modelo.
+                # Ainda assim, a Cloudflare pode atuar como provedor independente.
+                if status in {400, 401, 403} and not model_name_error:
+                    break
 
-    if saw_timeout:
-        logger.error(
-            "Todos os modelos Gemini falharam por timeout; modelos tentados: %s",
+            if index < len(models) - 1 and loop.time() < deadline - 1:
+                await asyncio.sleep(min(0.35 * (2 ** index), 1.0))
+
+        logger.warning(
+            "Gemini indisponível após a cadeia de modelos (%s); verificando provedor alternativo Cloudflare",
             ", ".join(models),
         )
+    else:
+        logger.warning("GEMINI_API_KEY ausente; tentando diretamente Cloudflare Workers AI")
+
+    if cloudflare_account and cloudflare_token:
+        try:
+            result = await asyncio.wait_for(
+                _cloudflare_generate(system, text, json_mode=json_mode),
+                timeout=cf_timeout,
+            )
+            logger.warning(
+                "Resposta gerada pela contingência Cloudflare Workers AI (modelo %s)",
+                os.environ.get("CLOUDFLARE_AI_MODEL", "@cf/zai-org/glm-4.7-flash"),
+            )
+            return result
+        except asyncio.TimeoutError as exc:
+            last_error = exc
+            logger.error("Timeout Cloudflare Workers AI após %.1fs", cf_timeout)
+        except Exception as exc:
+            last_error = exc
+            status_match = re.search(r"HTTP (\d{3})", str(exc))
+            cf_status = int(status_match.group(1)) if status_match else None
+            if cf_status in {401, 403}:
+                logger.error("Cloudflare Workers AI recusou a autenticação/permissão do token: %s", str(exc)[:400])
+            elif cf_status == 429:
+                logger.error(
+                    "Cloudflare Workers AI atingiu limite diário gratuito ou limite temporário (HTTP 429): %s",
+                    str(exc)[:400],
+                )
+            else:
+                logger.exception("Falha na contingência Cloudflare Workers AI")
+    elif not api_key:
+        raise HTTPException(
+            500,
+            "Nenhuma IA configurada. Configure GEMINI_API_KEY ou CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN no Render.",
+        )
+    else:
+        logger.info("Cloudflare não configurada; mantendo apenas Gemini. Configure Account ID e API Token para ativar a contingência.")
+
+    if saw_timeout and not (cloudflare_account and cloudflare_token):
         raise HTTPException(
             504,
-            "A IA não respondeu dentro do limite de tempo, mesmo após tentar modelos alternativos. Tente novamente.",
+            "A IA não respondeu dentro do limite de tempo. Configure a Cloudflare Workers AI como contingência ou tente novamente.",
         ) from last_error
 
     logger.error(
-        "Todos os modelos Gemini estão indisponíveis (último status %s): %s",
+        "Todos os provedores de IA falharam (último erro/status Gemini %s): %s",
         last_status,
         str(last_error)[:500] if last_error else "sem resposta",
     )
     raise HTTPException(
         503,
-        "A IA está temporariamente indisponível. Tentamos modelos alternativos, mas nenhum conseguiu responder. Tente novamente em instantes.",
+        "Gemini e Cloudflare estão temporariamente indisponíveis. Confira as credenciais e a cota gratuita da Cloudflare, ou tente novamente em instantes.",
     ) from last_error
 
 
