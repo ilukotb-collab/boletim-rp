@@ -158,32 +158,101 @@ async def registrar_bo(body: BoLogRequest, user: dict = Depends(get_current_user
 
 # ---- IA ----
 MODELO_HISTORICO = (
-    "Durante o patrulhamento ostensivo foi informado via COPOM uma denuncia de (Tipo de ocorrência), "
-    "nas proximidades (Onde foi a denuncia), a equipe visualizou um veículo (Tipo de veiculo ou motocicleta) "
-    "em atitude suspeita, havendo fundada suspeita de envolvimento com (Tipo de ocorrência) e posteriormente o "
-    "individuo foi identificado como (Nome RG:). Foi dada ordem de parada ao condutor, a qual não foi obedecida, "
-    "iniciando fuga em alta contra a equipe pelas vias na cidade.\n\n"
-    "Durante o acompanhamento, o condutor trafegou sobre a calçada, colocando pedestres em risco, vindo a colidir "
-    "e derrubar postes no trajeto. Posteriormente perdeu o controle da direção, capotando o veículo nas proximidades "
-    "de um estacionamento.\n\n"
-    "Após o carro capotar, o indivíduo desembarcou e continuou a fuga a pé, sendo acompanhado e capturado pela equipe "
-    "policial. Na sequência, foi conduzido à delegacia para apresentação da ocorrência e demais providências legais."
+    "Durante o patrulhamento ostensivo, a equipe foi informada via COPOM sobre uma denúncia de furto qualificado "
+    "na Avenida 23 de Maio, nas proximidades da Praça da Sé. No local, a guarnição identificou os envolvidos "
+    "Luna Devil e Barbie Vasconcelos.\n\n"
+    "Foi dada ordem de parada ao condutor, que não obedeceu, iniciando fuga em alta velocidade pelas vias da cidade. "
+    "Durante o acompanhamento, o veículo capotou, e os ocupantes tentaram fugir a pé.\n\n"
+    "A equipe realizou a captura dos envolvidos e os conduziu à delegacia para apresentação da ocorrência e adoção "
+    "das providências cabíveis."
 )
 
 REGRAS_HISTORICO = (
-    "Regras do HISTÓRICO DA OCORRÊNCIA: português do Brasil, linguagem policial formal, 3ª pessoa, pretérito, "
-    "ordem cronológica, 2 a 4 parágrafos. Use o MODELO como base de estilo e estrutura, mas ADAPTE aos fatos: "
-    "remova trechos que não aconteceram (ex.: se não houve capotamento, não mencione) e acrescente os fatos "
-    "informados. Itens que não aconteceram devem ser simplesmente omitidos — nunca escreva frases como "
-    "'não houve colisões' ou 'sem registro de disparos'. Não invente fatos graves não informados. "
-    "Sem markdown, títulos, listas ou aspas.\n\n"
-    f"MODELO:\n{MODELO_HISTORICO}"
+    "Regras obrigatórias do HISTÓRICO DA OCORRÊNCIA: escreva em português do Brasil, com linguagem policial formal, "
+    "natural e objetiva, em terceira pessoa e no pretérito. Narre os fatos em ordem cronológica, sem frases longas "
+    "ou construções artificiais.\n\n"
+    "FORMATAÇÃO OBRIGATÓRIA: produza de 2 a 3 parágrafos curtos, separados por uma linha em branco (duas quebras "
+    "de linha). Nunca devolva todo o histórico em um único bloco. Organize assim: (1) acionamento/denúncia, local, "
+    "guarnição e identificação dos envolvidos; (2) abordagem, ordem de parada, fuga e acontecimentos durante o "
+    "acompanhamento; (3) captura, materiais apreendidos e encaminhamento/desfecho. Se algum bloco não tiver fatos, "
+    "redistribua as informações sem criar acontecimentos.\n\n"
+    "FIDELIDADE AOS FATOS: use somente o que foi informado. Não presuma denúncia via COPOM, atitude suspeita, "
+    "fundada suspeita, resistência, uso de algemas, risco a pedestres, colisão, capotamento, apreensão de materiais "
+    "ou condução à delegacia se isso não constar nos fatos. Quando uma informação estiver ausente ou marcada como "
+    "NÃO, simplesmente omita-a; nunca escreva 'não houve' ou 'sem registro'. Não transforme possibilidade em certeza "
+    "e não acrescente justificativas jurídicas.\n\n"
+    "REDAÇÃO: prefira frases diretas, com sujeito claro e concordância correta no singular/plural. Use 'em alta "
+    "velocidade' (nunca 'em alta contra a equipe'). Evite repetir 'posteriormente', 'na sequência' e 'durante o "
+    "acompanhamento'. Preserve nomes, RGs, locais, placas, objetos e quantidades como fornecidos. Não invente dados. "
+    "Retorne somente o texto, sem título, markdown, lista ou aspas.\n\n"
+    f"MODELO DE ESTRUTURA (adapte e omita tudo que não estiver nos fatos):\n{MODELO_HISTORICO}"
 )
 
 SYSTEM_HISTORICO = (
     "Você redige o HISTÓRICO DA OCORRÊNCIA de Boletins de Ocorrência policiais de um servidor de roleplay "
-    "(GTA RP). Retorne SOMENTE o texto do histórico.\n\n" + REGRAS_HISTORICO
+    "(GTA RP). O resultado será inserido diretamente em um documento oficial do servidor. Siga rigorosamente "
+    "a formatação em parágrafos e a fidelidade aos fatos. Retorne SOMENTE o texto do histórico.\n\n" + REGRAS_HISTORICO
 )
+
+
+_HISTORICO_ABBREVIATIONS = (
+    "Av.", "R.", "Rod.", "Dr.", "Dra.", "Sr.", "Sra.", "Ten.", "Cap.", "Cel.", "Sgt.", "Maj.", "Prof.",
+)
+
+
+def _formatar_historico(value: str) -> str:
+    """Normaliza o histórico e garante parágrafos quando a IA entrega um bloco único."""
+    text = str(value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return ""
+
+    text = re.sub(r"^```(?:text|txt|markdown)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"^(?:HISTÓRICO(?: DA OCORRÊNCIA)?\s*:?\s*)", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"^[-*•]\s*", "", text)
+
+    # Linhas simples são quebras visuais, não necessariamente parágrafos.
+    paragraphs = [
+        re.sub(r"\s*\n\s*", " ", part).strip()
+        for part in re.split(r"\n\s*\n", text)
+        if part.strip()
+    ]
+    if len(paragraphs) >= 2:
+        return "\n\n".join(paragraphs)
+
+    single = re.sub(r"\s+", " ", paragraphs[0] if paragraphs else text).strip()
+    protected = single
+    replacements: dict[str, str] = {}
+    for index, abbreviation in enumerate(_HISTORICO_ABBREVIATIONS):
+        token = f"__ABR{index}__"
+        protected = re.sub(re.escape(abbreviation), token, protected, flags=re.IGNORECASE)
+        replacements[token] = abbreviation
+
+    sentences = [
+        part.strip()
+        for part in re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])", protected)
+        if part.strip()
+    ]
+    restored = []
+    for sentence in sentences:
+        for token, abbreviation in replacements.items():
+            sentence = sentence.replace(token, abbreviation)
+        restored.append(sentence)
+
+    # Com 3 ou 4 frases, divide em 2 parágrafos; com 5+, em 3.
+    # Isso corrige modelos que ignoram a instrução e retornam um único bloco.
+    if len(restored) <= 2:
+        return " ".join(restored) or single
+
+    group_count = 2 if len(restored) <= 4 else 3
+    base, extra = divmod(len(restored), group_count)
+    groups: list[str] = []
+    cursor = 0
+    for index in range(group_count):
+        size = base + (1 if index < extra else 0)
+        groups.append(" ".join(restored[cursor:cursor + size]))
+        cursor += size
+    return "\n\n".join(group for group in groups if group.strip())
+
 
 DESFECHOS = [
     "Capturado e conduzido à delegacia",
@@ -563,8 +632,8 @@ async def gerar_historico(req: HistoricoRequest):
         f"Artigos enquadrados: {', '.join(req.artigos) or 'nenhum informado'}\n"
         f"Relato livre do policial: {req.fatos_livres or '—'}"
     )
-    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico.")
-    return HistoricoResponse(historico=text)
+    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico em 2 ou 3 parágrafos, separados por uma linha em branco.")
+    return HistoricoResponse(historico=_formatar_historico(text))
 
 
 # ---- IA: preenchimento automático a partir do relato ----
@@ -863,6 +932,6 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
     if any(value in out.tipo_veiculo.lower() for value in vtr_vals):
         out.tipo_veiculo = ""
     out.desfecho = str(data.get("desfecho") or "")
-    out.historico = str(data.get("historico") or "")
+    out.historico = _formatar_historico(str(data.get("historico") or ""))
     out.criados = criados
     return out
