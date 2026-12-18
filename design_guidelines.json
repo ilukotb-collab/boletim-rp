@@ -1,0 +1,172 @@
+{
+  "theme": "dark",
+  "app_archetype": "THE PERFORMANCE PRO / TACTICAL COMMAND CENTER (Military Police RP - 3° BPChq Humaitá)",
+  "emotional_tone": "Authoritative, tactical, precise, rapid-action, immersive GTA RP police terminal with high legibility and military polish",
+  "entry_surfaces": {
+    "/": "Tactical Operations Command split terminal — BO Builder / AI narrative generation on left with guided inputs, Live Military BO Dispatch Preview & penal code calculator on right",
+    "/cadastros": "Tactical Registry Management — quick tabbed CRUD cards for Viaturas, Policiais, and Suspeitos with instant insertion badges",
+    "/codigo-penal": "Penal Code Reference Directory — searchable catalog of ~60 penal articles with penalty calculators, bailability chips, and fine tables"
+  },
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#0B0F17",
+        "on_bg": "#F1F5F9",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "link": "#60A5FA",
+          "error": "#F87171",
+          "success": "#34D399",
+          "warning": "#FBBF24"
+        }
+      },
+      {
+        "name": "panel",
+        "kind": "solid",
+        "bg": "#111827",
+        "on_bg": "#F9FAFB",
+        "on_bg_muted": "#9CA3AF",
+        "roles": {
+          "border": "#1F2937",
+          "highlight": "#1E3A8A"
+        }
+      },
+      {
+        "name": "terminal_preview",
+        "kind": "solid",
+        "bg": "#030712",
+        "on_bg": "#E2E8F0",
+        "on_bg_muted": "#64748B",
+        "roles": {
+          "header_gold": "#F59E0B",
+          "badge_tactical": "#3B82F6",
+          "accent_mono": "#10B981"
+        }
+      },
+      {
+        "name": "accent_badge",
+        "kind": "solid",
+        "bg": "#1E3A8A",
+        "on_bg": "#DBEAFE",
+        "on_bg_muted": "#93C5FD"
+      },
+      {
+        "name": "danger_badge",
+        "kind": "solid",
+        "bg": "#7F1D1D",
+        "on_bg": "#FEE2E2",
+        "on_bg_muted": "#FCA5A5"
+      },
+      {
+        "name": "success_badge",
+        "kind": "solid",
+        "bg": "#064E3B",
+        "on_bg": "#D1FAE5",
+        "on_bg_muted": "#6EE7B7"
+      }
+    ],
+    "accent": "#2563EB",
+    "on_accent": "#FFFFFF",
+    "tactical_gold": "#D97706",
+    "tactical_emerald": "#059669",
+    "tactical_crimson": "#DC2626"
+  },
+  "typography": {
+    "font_heading": "'Barlow Condensed', 'Outfit Variable', sans-serif",
+    "font_body": "'IBM Plex Sans', sans-serif",
+    "font_mono": "'IBM Plex Mono', 'JetBrains Mono Variable', monospace",
+    "import_entry": "@import \"@fontsource/ibm-plex-sans\";\n@import \"@fontsource/ibm-plex-mono\";\n@import \"@fontsource-variable/outfit\";",
+    "scale_px": {
+      "display": 56,
+      "h1": 40,
+      "h2": 30,
+      "h3": 22,
+      "body": 16,
+      "caption": 14
+    },
+    "rules": {
+      "headings": "font-black tracking-tight uppercase",
+      "labels": "text-xs uppercase tracking-wider font-semibold text-slate-400",
+      "bo_output": "font-mono text-sm leading-relaxed tracking-normal select-all"
+    }
+  },
+  "layout_and_grids": {
+    "app_shell": "fixed top-0 left-0 right-0 h-16 z-50 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl",
+    "main_container": "pt-20 pb-16 px-4 md:px-8 max-w-7xl mx-auto min-h-screen",
+    "bo_builder_layout": "grid grid-cols-1 lg:grid-cols-12 gap-6 items-start",
+    "form_column": "lg:col-span-7 space-y-6",
+    "preview_column": "lg:col-span-5 sticky top-20 space-y-4",
+    "registry_grid": "grid grid-cols-1 md:grid-cols-3 gap-6"
+  },
+  "penal_code_catalog": {
+    "total_articles": 60,
+    "categories": [
+      "Crimes Contra a Vida e Pessoa (Homicídio, Lesão, Ameaça, Sequestro)",
+      "Crimes Contra o Patrimônio (Furto, Roubo, Receptação, Extorsão, Dano)",
+      "Entorpecentes & Tráfico (Posse de Drogas, Tráfico de Drogas, Associação)",
+      "Armas & Munições (Porte Ilegal, Posse Ilegal, Disparo em Via Pública)",
+      "Trânsito & Fuga (Direção Perigosa, Fuga da Polícia, Racha/Pegas, Desobediência)",
+      "Crimes Contra a Ordem Pública (Desacato, Falsidade Ideológica, Suborno/Corrupção, Uso Indevido de Farda)"
+    ],
+    "interactive_features": [
+      "Search by article number or name (e.g. 'Art. 157' or 'Roubo')",
+      "Live summary bar: Total Pena (Meses), Total Multa (R$ formatado em Real brasileiro, ex: R$ 50.000,00), Status de Fiança (Fiançável / Inafiançável com cálculo automático baseado nas infrações selecionadas)",
+      "Quick category filter pills"
+    ]
+  },
+  "ai_historico_generation": {
+    "engine": "OpenAI GPT-5.2 (via backend prompt handler with fallback procedural tactical generator)",
+    "inputs_guided": [
+      "tipo_ocorrencia (Patrulhamento tático, Abordagem de rotina, Denúncia anônima, Perseguição/QTH, Roubo a estabelecimento)",
+      "local_qth (Bairro, rua, referências)",
+      "houve_fuga (Sim/Não - Veículo, A pé, Resistência armada)",
+      "comportamento_suspeito (Desobediência de parada, manobras bruscas, descarte de ilícitos)",
+      "desfecho (Abordagem pacífica, cerco tático, capotamento do veículo suspeito, confronto, apreensão)",
+      "fatos_livres (Campo livre detalhado do que o policial presenciou)"
+    ],
+    "output_format": "Texto militar formal padronizado da Polícia Militar 3° BPChq Humaitá, relatando os fatos cronologicamente em 3ª pessoa com vocabulário operacional tático (QTH, QRU, prefixo, cerco, busca pessoal e veicular)."
+  },
+  "bo_standard_template": {
+    "header": "════════════════════════════════════════════════════════════\n          POLÍCIA MILITAR DO ESTADO - 3° BPCHQ HUMAITÁ\n                     BOLETIM DE OCORRÊNCIA (BOPM)\n════════════════════════════════════════════════════════════",
+    "sections": [
+      "1. CABEÇALHO & DADOS DA EQUIPE (Unidade, Prefixo Viatura, Data, Hora, Encarregado, Motorista/R2, Auxiliares 3°/4°/5°)",
+      "2. LOCAL DOS FATOS (Endereço/QTH, Bairro, Referência)",
+      "3. NATUREZA DA OCORRÊNCIA (Artigos Penais capitulados, Pena acumulada em meses, Multa acumulada formatada em BRL R$, Fiança)",
+      "4. ENVOLVIDOS / SUSPEITOS (Nome, RG/ID RP, Condição: Conduzido/Vítima/Testemunha)",
+      "5. VEÍCULO ENVOLVIDO (Modelo, Cor, Placa, Situação: Apreendido/Liberado/Sem Irregularidades)",
+      "6. MATERIAL / ILÍCITOS APREENDIDOS (Armamentos, Munições, Drogas com quantidade, Dinheiro sujo, Ferramentas)",
+      "7. HISTÓRICO DA OCORRÊNCIA (Narrativa militar detalhada gerada pela IA)",
+      "8. DESFECHO & ENCAMINHAMENTO (Encaminhado ao 1° DP / Presídio / Hospital de Campanha)"
+    ]
+  },
+  "motion_and_interactions": {
+    "transitions": "transition-colors duration-150 ease-out, transition-opacity duration-150 ease-out",
+    "tactical_copy_animation": "Micro-pulse on copy button with success sonner toast notification ('B.O copiado para a área de transferência com sucesso!')",
+    "ai_generating_indicator": "Radar sweep / pulsing tactical beacon on AI button with status steps: 'Analisando QTH...' → 'Aplicando vocabulário militar...' → 'Formatando BOPM...'",
+    "card_hover": "hover:border-blue-500/40 hover:bg-slate-900/60 transition-all duration-200"
+  },
+  "accessibility": {
+    "contrast_compliance": "All text tokens exceed WCAG AA 4.5:1 against dark tactical canvas (#0B0F17, #111827)",
+    "data_testids": "All inputs, selects, switches, AI generation buttons, penal checkboxes, copy actions and CRUD modals MUST have explicit role-based data-testid attributes",
+    "keyboard_navigation": "Full tab order across registry selects, penal article checkboxes and copy trigger"
+  },
+  "instructions_to_main_agent": [
+    "Build the complete GTA RP Military Police BOPM system for 3° BPChq Humaitá.",
+    "Implement seed database and CRUD endpoints for: Viaturas (prefixo, modelo, placa, status), Policiais (nome de guerra, patente, ID), Suspeitos (nome, ID/RG, veículo habitual, histórico).",
+    "Seed full comprehensive list of ~60 penal articles with artigo, nome, pena_meses, multa_reais, fianca (boolean), descricao.",
+    "BO Form must allow selecting officers from registry for Encarregado, R2/Motorista, 3° Auxiliar, 4° Auxiliar, 5° Auxiliar, or entering custom names.",
+    "BO Form must allow selecting Viatura from registered vehicles or typing prefixo.",
+    "BO Form must allow selecting Suspect from registry or typing new suspect name and ID.",
+    "Penal code article picker with instant live search, category tabs, multiselect checkboxes, and an auto-calculating summary bar (Pena Total em meses, Multa Total em R$ brasileiro, and Status de Fiança: 'Fiançável' se todos forem fiançáveis ou 'INAFIANÇÁVEL' com destaque em vermelho).",
+    "AI Historico Generator: OpenAI GPT-5.2 integration via backend with intelligent prompts formatting the narrative in authentic Brazilian Military Police RP style, plus robust fallback procedural narrative generator if API key is not configured.",
+    "Live BOPM Plain-Text Preview: Right column live-updating terminal box with 1-click 'Copiar B.O' button, 'Limpar Formulário', and 'Exportar .txt' option.",
+    "Language: Portuguese (pt-BR) throughout all labels, placeholders, military terminology, and notifications.",
+    "Ensure dark tactical theme with gold/blue police accents, high contrast, and crisp borders."
+  ],
+  "image_urls": {
+    "police_badge_icon": "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=300&q=80",
+    "tactical_background_texture": "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1200&q=80"
+  }
+}
