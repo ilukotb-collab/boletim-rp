@@ -21,10 +21,10 @@ export interface Agora {
 
 // `type` (not interface) so they are assignable to Record<string, string> in the generic registry UI.
 export type Guarnicao = { id: string; nome: string; corporacao: "PM" | "PC" | "GCM" };
-export type Viatura = { id: string; prefixo: string; guarnicao_id: string; tipo: "carro" | "moto"; modelo: string; placa: string };
-export type Policial = { id: string; nome: string; patente: string; id_rp: string; guarnicao_id: string };
-export type Suspeito = { id: string; nome: string; rg: string };
-export type Veiculo = { id: string; modelo: string; suspeito_id: string; cor: string; placa: string };
+export type Viatura = { id: string; cidade_id?: string; prefixo: string; guarnicao_id: string; tipo: "carro" | "moto"; modelo: string; placa: string };
+export type Policial = { id: string; cidade_id?: string; nome: string; patente: string; id_rp: string; guarnicao_id: string };
+export type Suspeito = { id: string; cidade_id?: string; nome: string; rg: string };
+export type Veiculo = { id: string; cidade_id?: string; modelo: string; suspeito_id: string; cor: string; placa: string };
 export type TipoOcorrencia = { id: string; nome: string };
 export type Material = { id: string; nome: string; grupo_id: string };
 export type MaterialGrupo = { id: string; nome: string };

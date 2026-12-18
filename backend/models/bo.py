@@ -47,6 +47,7 @@ class Guarnicao(GuarnicaoIn):
 
 class ViaturaIn(BaseModel):
     prefixo: str = Field(min_length=1)
+    cidade_id: str = ""
     guarnicao_id: str = ""
     tipo: Literal["carro", "moto"] = "carro"
     modelo: str = ""
@@ -59,6 +60,7 @@ class Viatura(ViaturaIn):
 
 class PolicialIn(BaseModel):
     nome: str = Field(min_length=1)
+    cidade_id: str = ""
     patente: str = ""
     id_rp: str = ""
     guarnicao_id: str = ""
@@ -81,6 +83,7 @@ class HierarquiaPolicial(HierarquiaPolicialIn):
 
 class SuspeitoIn(BaseModel):
     nome: str = Field(min_length=1)
+    cidade_id: str = ""
     rg: str = ""
 
 
@@ -90,6 +93,7 @@ class Suspeito(SuspeitoIn):
 
 class VeiculoIn(BaseModel):
     modelo: str = Field(min_length=1)
+    cidade_id: str = ""
     suspeito_id: str = ""
     cor: str = ""
     placa: str = ""

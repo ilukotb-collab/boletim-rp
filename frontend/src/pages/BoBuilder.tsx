@@ -7,6 +7,7 @@ import { errorMessage } from "@/lib/auth";
 import type { Agora, Artigo, CodigoPenalGrupo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
 import { buildBo, emptyForm, formatArt, type BoForm, type BoFormato } from "@/lib/bo";
 import { REGISTRIES, SIGLA, useRegistry, type Item, type RegKey } from "@/lib/registries";
+import { useActiveCity } from "@/lib/city";
 import PenalPicker from "@/components/PenalPicker";
 import { RegistrySelect } from "@/components/registry";
 import { Button } from "@/components/ui/button";
@@ -82,7 +83,7 @@ export default function BoBuilder() {
   const [fatosLivres, setFatosLivres] = useState("");
   const [relato, setRelato] = useState("");
   const [formato, setFormato] = useState<BoFormato>("discord");
-  const [storedPenalGroup, setStoredPenalGroup] = useState(() => window.localStorage.getItem("bo:codigo-penal-grupo") ?? "");
+  const { activeCityId: storedPenalGroup, setActiveCity } = useActiveCity();
 
   const agora = useQuery({ queryKey: ["agora"], queryFn: () => apiGet<Agora>("/agora") });
   const penalGroups = useQuery({ queryKey: ["codigo-penal-grupos"], queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos") });
@@ -91,11 +92,8 @@ export default function BoBuilder() {
     : penalGroups.data?.find((g) => g.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? penalGroups.data?.[0]?.id ?? "";
   const activePenalGroup = penalGroups.data?.find((g) => g.id === activePenalGroupId);
   useEffect(() => {
-    if (activePenalGroupId && activePenalGroupId !== storedPenalGroup) {
-      setStoredPenalGroup(activePenalGroupId);
-      window.localStorage.setItem("bo:codigo-penal-grupo", activePenalGroupId);
-    }
-  }, [activePenalGroupId, storedPenalGroup]);
+    if (activePenalGroupId && activePenalGroupId !== storedPenalGroup) setActiveCity(activePenalGroupId);
+  }, [activePenalGroupId, storedPenalGroup, setActiveCity]);
   const codigo = useQuery({
     queryKey: ["codigo-penal", activePenalGroupId],
     queryFn: () => apiGet<Artigo[]>(`/codigo-penal?grupo_id=${encodeURIComponent(activePenalGroupId)}`),
@@ -281,9 +279,22 @@ export default function BoBuilder() {
               value={activePenalGroupId}
               onChange={(e) => {
                 const nextId = e.target.value;
-                setStoredPenalGroup(nextId);
-                window.localStorage.setItem("bo:codigo-penal-grupo", nextId);
+                if (nextId === activePenalGroupId) return;
+                const confirmed = window.confirm("Trocar a cidade? Viatura, policiais, suspeitos e veículo selecionados neste B.O serão limpos para evitar misturar cadastros de cidades diferentes.");
+                if (!confirmed) return;
+                setActiveCity(nextId);
                 setArtSel([]);
+                setForm((current) => ({
+                  ...current,
+                  viaturaId: "",
+                  encarregado: "",
+                  r2: "",
+                  aux3: "",
+                  aux4: "",
+                  aux5: "",
+                  envolvidos: [""],
+                  veiculoId: "",
+                }));
               }}
               className="h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-blue-500"
               disabled={penalGroups.isLoading || !(penalGroups.data?.length)}

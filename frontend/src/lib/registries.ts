@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
+import { useActiveCity } from "@/lib/city";
 
 export type RegKey =
   | "guarnicoes" | "viaturas" | "policiais" | "suspeitos" | "veiculos" | "situacoes-veiculo"
@@ -26,6 +27,7 @@ export interface RegistryConfig {
   label: (it: Item) => string;
   /** agrupa as opções do select por um campo que referencia outro cadastro */
   groupBy?: { key: string; reg: RegKey; noneLabel: string };
+  scope: "city" | "global";
 }
 
 export const CORPORACOES = [
@@ -40,6 +42,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   guarnicoes: {
     key: "guarnicoes",
     title: "Guarnições",
+    scope: "global",
     singular: "guarnição",
     fields: [
       { key: "nome", label: "Nome", placeholder: "3º BPChq — Humaitá", required: true },
@@ -50,6 +53,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   viaturas: {
     key: "viaturas",
     title: "Viaturas",
+    scope: "city",
     singular: "viatura",
     fields: [
       { key: "prefixo", label: "Prefixo", placeholder: "M-3021", required: true },
@@ -66,6 +70,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   policiais: {
     key: "policiais",
     title: "Policiais",
+    scope: "city",
     singular: "policial",
     fields: [
       { key: "nome", label: "Nome de guerra", placeholder: "Silva", required: true },
@@ -78,6 +83,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   suspeitos: {
     key: "suspeitos",
     title: "Suspeitos",
+    scope: "city",
     singular: "suspeito",
     fields: [
       { key: "nome", label: "Nome", placeholder: "João da Silva", required: true },
@@ -88,6 +94,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   veiculos: {
     key: "veiculos",
     title: "Veículos",
+    scope: "city",
     singular: "veículo",
     fields: [
       { key: "modelo", label: "Modelo", placeholder: "Sultan", required: true },
@@ -100,6 +107,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   "situacoes-veiculo": {
     key: "situacoes-veiculo",
     title: "Situações do veículo",
+    scope: "global",
     singular: "situação",
     fields: [{ key: "nome", label: "Nome", placeholder: "Apreendido", required: true }],
     label: (s) => s.nome,
@@ -107,6 +115,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   "tipos-ocorrencia": {
     key: "tipos-ocorrencia",
     title: "Tipos de ocorrência",
+    scope: "global",
     singular: "tipo de ocorrência",
     fields: [{ key: "nome", label: "Nome", placeholder: "Furto Qualificado", required: true }],
     label: (t) => t.nome,
@@ -114,6 +123,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   materiais: {
     key: "materiais",
     title: "Materiais",
+    scope: "global",
     singular: "material",
     fields: [
       { key: "nome", label: "Nome", placeholder: "Glock 18c", required: true },
@@ -125,6 +135,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   "material-grupos": {
     key: "material-grupos",
     title: "Grupos de materiais",
+    scope: "global",
     singular: "grupo de material",
     fields: [{ key: "nome", label: "Nome do grupo", placeholder: "Pistolas", required: true }],
     label: (g) => g.nome,
@@ -132,6 +143,7 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
   "hierarquia-policiais": {
     key: "hierarquia-policiais",
     title: "Patentes, classes e cargos",
+    scope: "global",
     singular: "classificação",
     fields: [
       { key: "nome", label: "Nome", placeholder: "Ex.: Inspetor Regional", required: true },
@@ -155,5 +167,12 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
 };
 
 export function useRegistry<T extends Item = Item>(key: RegKey) {
-  return useQuery({ queryKey: [key], queryFn: () => apiGet<T[]>(`/${key}`) });
+  const { activeCityId: cityId } = useActiveCity();
+  const cityScoped = REGISTRIES[key].scope === "city";
+  const effectiveCityId = cityScoped ? cityId : "";
+  return useQuery({
+    queryKey: effectiveCityId ? [key, effectiveCityId] : [key],
+    queryFn: () => apiGet<T[]>(effectiveCityId ? `/${key}?cidade_id=${encodeURIComponent(effectiveCityId)}` : `/${key}`),
+    enabled: !cityScoped || Boolean(effectiveCityId),
+  });
 }

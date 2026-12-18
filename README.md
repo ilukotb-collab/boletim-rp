@@ -199,3 +199,8 @@ local-run instructions above.
 ## IA: Gemini + contingência gratuita Cloudflare
 
 A configuração da Cloudflare Workers AI está documentada em [`CONFIGURAR_CLOUDFLARE_WORKERS_AI.md`](./CONFIGURAR_CLOUDFLARE_WORKERS_AI.md). O Gemini permanece como principal. Para ativar o fallback, adicione `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` nas variáveis privadas do Render. O fallback usa `@cf/zai-org/glm-4.7-flash` por padrão e deve permanecer no plano Workers Free para respeitar a exigência de custo zero.
+
+
+## Cadastros compartilhados e por cidade
+
+As telas de Cadastros e geração de B.O usam a mesma cidade ativa selecionada em Settings → Código Penal. Viaturas, policiais, suspeitos, veículos e a organização dos policiais são exclusivos da cidade; guarnições, situações de veículo, tipos de ocorrência, materiais, grupos de materiais e patentes/classes/cargos são compartilhados. A migração de dados antigos associa registros sem cidade à Pirituba automaticamente. Consulte `CADASTROS_POR_CIDADE.md` para detalhes.

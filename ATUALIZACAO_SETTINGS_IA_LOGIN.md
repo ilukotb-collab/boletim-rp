@@ -37,3 +37,16 @@
 ## Limites do teste nesta entrega
 
 A sintaxe do backend foi validada com `compileall` e a lógica determinística de enquadramento foi testada isoladamente. O ambiente de edição não tem as dependências de produção (`motor`, `passlib` e `google-genai`) nem `node_modules`; portanto, não foi possível executar uma chamada real à IA, conectar ao MongoDB ou concluir o build/typecheck real do frontend aqui. Esses testes precisam ser confirmados após instalar as dependências e publicar.
+
+## Cadastros vinculados por cidade
+
+A seleção de cidade do Código Penal agora é compartilhada com a tela Cadastros e com a geração do B.O.
+
+- **Todas as cidades:** Guarnições, Situações do veículo, Tipos de ocorrência, Materiais, Grupos de materiais, Patentes/classes/cargos.
+- **Por cidade:** Viaturas, Policiais, Suspeitos, Veículos e Organizar.
+
+As rotas da API filtram e validam o `cidade_id` em cada leitura, criação, alteração e exclusão dos quatro cadastros exclusivos. A IA de preenchimento também consulta apenas os registros exclusivos da cidade ativa. A organização de policiais continua vinculada às guarnições compartilhadas.
+
+Na inicialização do backend, registros antigos sem `cidade_id` são associados ao grupo Pirituba. Registros já vinculados a uma cidade são preservados. Uma cidade não pode ser excluída enquanto ainda possuir registros exclusivos, evitando dados órfãos.
+
+Consulte `CADASTROS_POR_CIDADE.md` para a divisão completa e o comportamento da migração.

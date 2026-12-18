@@ -111,6 +111,12 @@ async def excluir_grupo_codigo_penal(group_id: str, user: dict = Depends(require
         raise HTTPException(404, "Grupo de código penal não encontrado.")
     if await db.codigo_penal_grupos.count_documents({}) <= 1:
         raise HTTPException(400, "Mantenha pelo menos um grupo de código penal cadastrado.")
+    for collection in ("viaturas", "policiais", "suspeitos", "veiculos"):
+        if await db[collection].count_documents({"cidade_id": group_id}):
+            raise HTTPException(
+                409,
+                f"A cidade possui cadastros em {collection}. Remova esses registros antes de excluir a cidade para não perder a organização dos dados.",
+            )
     await db.codigo_penal_grupos.delete_one({"id": group_id})
     await _write_audit(user, "codigo_penal_grupo_excluido", "codigo_penal_grupos", group_id, before.get("nome", "Grupo"), {"antes": {"nome": before.get("nome"), "artigos": before.get("artigos", [])}})
     return {"ok": True}
@@ -156,16 +162,36 @@ async def _write_audit(
     })
 
 
+CITY_SCOPED_COLLECTIONS = {"viaturas", "policiais", "suspeitos", "veiculos"}
+
+
+async def _require_city_group(city_id: str) -> dict:
+    if not city_id:
+        raise HTTPException(422, "Selecione uma cidade para acessar este cadastro.")
+    group = await db.codigo_penal_grupos.find_one({"id": city_id}, {"_id": 0})
+    if not group:
+        raise HTTPException(404, "A cidade selecionada não existe mais. Atualize a página e selecione outra cidade.")
+    return group
+
+
 def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[BaseModel]) -> None:
     col = db[collection]
+    city_scoped = collection in CITY_SCOPED_COLLECTIONS
 
     @router.get(f"/{path}", response_model=list[Out], name=f"list_{path}")
-    async def list_items():
-        return await col.find({}, {"_id": 0}).to_list(2000)
+    async def list_items(cidade_id: str = Query(default="")):
+        query: dict = {}
+        if city_scoped:
+            await _require_city_group(cidade_id)
+            query["cidade_id"] = cidade_id
+        return await col.find(query, {"_id": 0}).to_list(2000)
 
     @router.post(f"/{path}", response_model=Out, name=f"create_{path}")
     async def create_item(body: In, user: dict = Depends(get_current_user)):  # type: ignore[valid-type]
-        obj = Out(**body.model_dump())
+        values = body.model_dump()
+        if city_scoped:
+            await _require_city_group(str(values.get("cidade_id") or ""))
+        obj = Out(**values)
         values = obj.model_dump()
         await col.insert_one(values)
         await _write_audit(user, "cadastro_criado", collection, obj.id, _record_label(values), {"depois": values})
@@ -173,13 +199,18 @@ def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[Bas
 
     @router.put(f"/{path}/{{item_id}}", response_model=Out, name=f"update_{path}")
     async def update_item(item_id: str, body: In, user: dict = Depends(get_current_user)):  # type: ignore[valid-type]
-        before = await col.find_one({"id": item_id}, {"_id": 0})
-        if not before:
-            raise HTTPException(404, "não encontrado")
         values = body.model_dump()
-        res = await col.update_one({"id": item_id}, {"$set": values})
+        query: dict = {"id": item_id}
+        if city_scoped:
+            city_id = str(values.get("cidade_id") or "")
+            await _require_city_group(city_id)
+            query["cidade_id"] = city_id
+        before = await col.find_one(query, {"_id": 0})
+        if not before:
+            raise HTTPException(404, "não encontrado nesta cidade")
+        res = await col.update_one(query, {"$set": values})
         if res.matched_count == 0:
-            raise HTTPException(404, "não encontrado")
+            raise HTTPException(404, "não encontrado nesta cidade")
         await _write_audit(
             user, "cadastro_atualizado", collection, item_id,
             _record_label(values), {"antes": before, "depois": values},
@@ -187,13 +218,17 @@ def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[Bas
         return Out(id=item_id, **values)
 
     @router.delete(f"/{path}/{{item_id}}", name=f"delete_{path}")
-    async def delete_item(item_id: str, user: dict = Depends(get_current_user)):
-        before = await col.find_one({"id": item_id}, {"_id": 0})
+    async def delete_item(item_id: str, cidade_id: str = Query(default=""), user: dict = Depends(get_current_user)):
+        query: dict = {"id": item_id}
+        if city_scoped:
+            await _require_city_group(cidade_id)
+            query["cidade_id"] = cidade_id
+        before = await col.find_one(query, {"_id": 0})
         if not before:
-            raise HTTPException(404, "não encontrado")
-        res = await col.delete_one({"id": item_id})
+            raise HTTPException(404, "não encontrado nesta cidade")
+        res = await col.delete_one(query)
         if res.deleted_count == 0:
-            raise HTTPException(404, "não encontrado")
+            raise HTTPException(404, "não encontrado nesta cidade")
         await _write_audit(
             user, "cadastro_excluido", collection, item_id,
             _record_label(before), {"antes": before},
@@ -977,12 +1012,14 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
     penal_articles = list(penal_group.get("artigos") or [])
     proj = {"_id": 0}
     # Leituras independentes em paralelo reduzem a espera no banco.
+    active_city_id = str(penal_group.get("id") or "")
+    await _require_city_group(active_city_id)
     guarn, viat, pols, susp, veics, tipos, mats, grupo_docs, sits = await asyncio.gather(
         db.guarnicoes.find({}, proj).to_list(2000),
-        db.viaturas.find({}, proj).to_list(2000),
-        db.policiais.find({}, proj).to_list(2000),
-        db.suspeitos.find({}, proj).to_list(3000),
-        db.veiculos.find({}, proj).to_list(3000),
+        db.viaturas.find({"cidade_id": active_city_id}, proj).to_list(2000),
+        db.policiais.find({"cidade_id": active_city_id}, proj).to_list(2000),
+        db.suspeitos.find({"cidade_id": active_city_id}, proj).to_list(3000),
+        db.veiculos.find({"cidade_id": active_city_id}, proj).to_list(3000),
         db.tipos_ocorrencia.find({}, proj).to_list(1500),
         db.materiais.find({}, proj).to_list(1500),
         db.material_grupos.find({}, proj).to_list(500),
@@ -1090,7 +1127,7 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
         await _ensure(
             "viaturas", v, Viatura,
             {"prefixo": v.get("prefixo", ""), "guarnicao_id": vehicle_garrison_id if enforce_vehicle_garrison else out.guarnicao_id,
-             "tipo": "moto" if v.get("tipo") == "moto" else "carro"},
+             "tipo": "moto" if v.get("tipo") == "moto" else "carro", "cidade_id": active_city_id},
             "prefixo", "Viatura", criados, viaturas_permitidas, user,
         ) if not (enforce_vehicle_garrison and not vehicle_garrison_id) else ""
     )
@@ -1115,14 +1152,15 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
             p = {}
         pid = await _ensure(
             "policiais", p, Policial,
-            {"nome": p.get("nome", ""), "patente": p.get("patente", ""), "guarnicao_id": out.guarnicao_id},
+            {"nome": p.get("nome", ""), "patente": p.get("patente", ""), "guarnicao_id": out.guarnicao_id,
+             "cidade_id": active_city_id},
             "nome", "Policial", criados, policiais_permitidos, user,
         )
         setattr(out, k, pid)
 
     for e in data.get("envolvidos") or []:
         sid = await _ensure(
-            "suspeitos", e, Suspeito, {"nome": e.get("nome", ""), "rg": e.get("rg", "")},
+            "suspeitos", e, Suspeito, {"nome": e.get("nome", ""), "rg": e.get("rg", ""), "cidade_id": active_city_id},
             "nome", "Suspeito", criados, susp, user,
         )
         if sid and sid not in out.suspeito_ids:
@@ -1136,7 +1174,7 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
     out.veiculo_id = await _ensure(
         "veiculos", ve, Veiculo,
         {"modelo": ve.get("modelo", ""), "cor": ve.get("cor", ""), "placa": ve.get("placa", ""),
-         "suspeito_id": out.suspeito_ids[0] if out.suspeito_ids else ""},
+         "suspeito_id": out.suspeito_ids[0] if out.suspeito_ids else "", "cidade_id": active_city_id},
         "modelo", "Veículo", criados, veics, user,
     )
     sv = data.get("veiculo_situacao") or {}

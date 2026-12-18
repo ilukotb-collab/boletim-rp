@@ -6,6 +6,7 @@ import { BookOpen, FileText, Plus, Save, Sparkles, Trash2, Users as UsersIcon, P
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { errorMessage, useMe } from "@/lib/auth";
 import type { Artigo, CodigoPenalGrupo } from "@/lib/types";
+import { useActiveCity } from "@/lib/city";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +26,7 @@ function Field({ label, children, className = "" }: { label: string; children: R
 function CodigoPenalSettings() {
   const qc = useQueryClient();
   const groups = useQuery({ queryKey: ["codigo-penal-grupos"], queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos") });
-  const [storedGroupId, setStoredGroupId] = useState(() => window.localStorage.getItem("bo:codigo-penal-grupo") ?? "");
+  const { activeCityId: storedGroupId, setActiveCity } = useActiveCity();
   const activeGroupId = groups.data?.some((g) => g.id === storedGroupId)
     ? storedGroupId
     : groups.data?.find((g) => g.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? groups.data?.[0]?.id ?? "";
@@ -39,11 +40,8 @@ function CodigoPenalSettings() {
   const [replaceImport, setReplaceImport] = useState(false);
 
   useEffect(() => {
-    if (activeGroupId && activeGroupId !== storedGroupId) {
-      setStoredGroupId(activeGroupId);
-      window.localStorage.setItem("bo:codigo-penal-grupo", activeGroupId);
-    }
-  }, [activeGroupId, storedGroupId]);
+    if (activeGroupId && activeGroupId !== storedGroupId) setActiveCity(activeGroupId);
+  }, [activeGroupId, storedGroupId, setActiveCity]);
   useEffect(() => {
     setGroupName(group?.nome ?? "");
     setArticle(EMPTY_ARTICLE);
@@ -59,8 +57,7 @@ function CodigoPenalSettings() {
     mutationFn: () => apiPost<CodigoPenalGrupo>("/codigo-penal/grupos", { nome: newGroupName.trim() }),
     onSuccess: async (created) => {
       await qc.invalidateQueries({ queryKey: ["codigo-penal-grupos"] });
-      setStoredGroupId(created.id);
-      window.localStorage.setItem("bo:codigo-penal-grupo", created.id);
+      setActiveCity(created.id);
       setNewGroupName("");
       qc.invalidateQueries({ queryKey: ["codigo-penal"] });
       toast.success(`Grupo ${created.nome} criado.`);
@@ -79,8 +76,7 @@ function CodigoPenalSettings() {
     mutationFn: () => apiDelete(`/codigo-penal/grupos/${activeGroupId}`),
     onSuccess: () => {
       const next = groups.data?.find((item) => item.id !== activeGroupId);
-      setStoredGroupId(next?.id ?? "");
-      if (next?.id) window.localStorage.setItem("bo:codigo-penal-grupo", next.id);
+      setActiveCity(next?.id ?? "");
       refresh();
       toast.success("Grupo excluído.");
     },
@@ -148,10 +144,10 @@ function CodigoPenalSettings() {
           <span className="rounded-md border border-blue-500/30 bg-blue-950/30 px-2 py-1 text-xs text-blue-200">{group?.artigos.length ?? 0} artigo(s)</span>
         </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
-          <Field label="Grupo ativo">
+          <Field label="Cidade / grupo ativo">
             <select
               value={activeGroupId}
-              onChange={(e) => { setStoredGroupId(e.target.value); window.localStorage.setItem("bo:codigo-penal-grupo", e.target.value); }}
+              onChange={(e) => setActiveCity(e.target.value)}
               className="h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100"
               disabled={groups.isLoading}
             >

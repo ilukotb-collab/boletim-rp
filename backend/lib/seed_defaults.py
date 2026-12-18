@@ -59,6 +59,14 @@ async def seed_defaults() -> None:
         group_doc["nome_lower"] = "pirituba"
         await db.codigo_penal_grupos.insert_one(group_doc)
 
+    # Registros já existentes foram criados antes da separação por cidade.
+    # Vincula-os a Pirituba uma única vez sem alterar registros já associados a outra cidade.
+    pirituba = await db.codigo_penal_grupos.find_one({"nome_lower": "pirituba"}, {"_id": 0, "id": 1})
+    if pirituba and pirituba.get("id"):
+        legacy_city_filter = {"$or": [{"cidade_id": {"$exists": False}}, {"cidade_id": None}, {"cidade_id": ""}]}
+        for collection in ("viaturas", "policiais", "suspeitos", "veiculos"):
+            await db[collection].update_many(legacy_city_filter, {"$set": {"cidade_id": pirituba["id"]}})
+
     if await db.guarnicoes.count_documents({}) == 0:
         await db.guarnicoes.insert_many(
             [Guarnicao(nome=n, corporacao=c).model_dump() for c, nomes in GUARNICOES.items() for n in nomes]

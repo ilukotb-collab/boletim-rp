@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Plus, Save, X } from "lucide-react";
 import { apiPost, apiPut } from "@/lib/api";
 import { REGISTRIES, useRegistry, type Item, type RegKey, type RegistryConfig } from "@/lib/registries";
+import { useActiveCity } from "@/lib/city";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -99,12 +100,17 @@ export function RegistryForm({
   compact?: boolean;
 }) {
   const qc = useQueryClient();
+  const { activeCityId } = useActiveCity();
   const [values, setValues] = useState<Record<string, string>>(() => blank(config, initial));
   const p = `${config.key}`;
   const required = config.fields.filter((f) => f.required).every((f) => values[f.key]?.trim());
 
   const save = useMutation({
-    mutationFn: () => (editId ? apiPut<Item>(`/${p}/${editId}`, values) : apiPost<Item>(`/${p}`, values)),
+    mutationFn: () => {
+      const payload = config.scope === "city" ? { ...values, cidade_id: activeCityId } : values;
+      if (config.scope === "city" && !activeCityId) throw new Error("Selecione uma cidade antes de cadastrar.");
+      return editId ? apiPut<Item>(`/${p}/${editId}`, payload) : apiPost<Item>(`/${p}`, payload);
+    },
     onSuccess: (it) => {
       qc.invalidateQueries({ queryKey: [config.key] });
       toast.success(editId ? `${config.singular} atualizado(a)` : `${config.singular} cadastrado(a)`);
@@ -151,7 +157,7 @@ export function RegistryForm({
         </div>
       ))}
       <div className="flex gap-2">
-        <Button type="submit" disabled={!required || save.isPending} data-testid={`${p}-save-button`}>
+        <Button type="submit" disabled={!required || save.isPending || (config.scope === "city" && !activeCityId)} data-testid={`${p}-save-button`}>
           {editId ? <Save className="size-4" /> : <Plus className="size-4" />}
           {editId ? "Salvar" : "Cadastrar"}
         </Button>

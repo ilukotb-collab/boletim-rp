@@ -1,32 +1,38 @@
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Pencil, Trash2 } from "lucide-react";
-import { apiDelete, apiPut } from "@/lib/api";
+import { apiDelete, apiGet, apiPut } from "@/lib/api";
 import { REGISTRIES, useRegistry, type Item, type RegistryConfig } from "@/lib/registries";
+import { useActiveCity } from "@/lib/city";
+import type { CodigoPenalGrupo } from "@/lib/types";
 import { RefLabel, RegistryForm, RegistrySelect } from "@/components/registry";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 function RegistryPanel({ config }: { config: RegistryConfig }) {
   const qc = useQueryClient();
   const { key, singular, fields } = config;
+  const { activeCityId } = useActiveCity();
   const [edit, setEdit] = useState<{ id: string; values: Record<string, string> } | null>(null);
   const [corpFilter, setCorpFilter] = useState("TODAS");
   const list = useRegistry(key);
+  useEffect(() => { setEdit(null); }, [activeCityId, key]);
   const visibleItems = key === "guarnicoes" && corpFilter !== "TODAS"
     ? (list.data ?? []).filter((it) => it.corporacao === corpFilter)
     : list.data ?? [];
 
   const del = useMutation({
-    mutationFn: (id: string) => apiDelete(`/${key}/${id}`),
+    mutationFn: (id: string) => apiDelete(config.scope === "city" ? `/${key}/${id}?cidade_id=${encodeURIComponent(activeCityId)}` : `/${key}/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: [key] }); toast(`${singular} removido(a)`); },
   });
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <div className="lg:col-span-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+      {config.scope === "city" && !activeCityId ? <div className="lg:col-span-12 rounded-xl border border-amber-500/30 bg-amber-950/10 p-5 text-sm text-amber-200">Selecione uma cidade no topo para visualizar e administrar estes cadastros.</div> : null}
+      <div className={`lg:col-span-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4 ${config.scope === "city" && !activeCityId ? "hidden" : ""}`}>
         <h3 className="font-heading font-black uppercase tracking-tight text-lg">
           {edit ? `Editar ${singular}` : `Novo(a) ${singular}`}
         </h3>
@@ -40,7 +46,7 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
         />
       </div>
 
-      <div className="lg:col-span-8 rounded-xl border border-slate-800 bg-slate-900/60 p-2 max-h-[70vh] overflow-y-auto">
+      <div className={`lg:col-span-8 rounded-xl border border-slate-800 bg-slate-900/60 p-2 max-h-[70vh] overflow-y-auto ${config.scope === "city" && !activeCityId ? "hidden" : ""}`}>
         {key === "guarnicoes" && (
           <div className="flex flex-wrap gap-2 px-2 pt-2 pb-3">
             {[ ["TODAS", "Todas"], ["PM", "PM"], ["PC", "PC"], ["GCM", "GCM"] ].map(([value, label]) => (
@@ -103,6 +109,7 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
 
 function PoliceOrganizer() {
   const qc = useQueryClient();
+  const { activeCityId } = useActiveCity();
   const police = useRegistry("policiais");
   const guarnicoes = useRegistry("guarnicoes");
   const change = useMutation({
@@ -112,6 +119,7 @@ function PoliceOrganizer() {
         patente: item.patente ?? "",
         id_rp: item.id_rp ?? "",
         guarnicao_id: guarnicaoId,
+        cidade_id: activeCityId,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["policiais"] });
@@ -135,7 +143,7 @@ function PoliceOrganizer() {
         <h2 className="font-heading font-black uppercase tracking-tight text-xl">Organizar policiais por guarnição</h2>
         <p className="text-sm text-slate-400 mt-1">Vincule cada policial à sua unidade. Essa organização controla quem aparece na seleção da equipe do B.O.</p>
       </div>
-      {police.isLoading || guarnicoes.isLoading ? (
+      {!activeCityId ? <p className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 text-sm text-amber-200">Selecione uma cidade no topo para organizar os policiais dela.</p> : police.isLoading || guarnicoes.isLoading ? (
         <p className="text-sm text-slate-500">Carregando policiais e guarnições…</p>
       ) : officers.length === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-400">Nenhum policial cadastrado. Cadastre policiais na aba Policiais para organizá-los aqui.</div>
@@ -201,19 +209,48 @@ function PoliceOrganizer() {
 }
 
 export default function Cadastros() {
+  const { activeCityId, setActiveCity } = useActiveCity();
+  const groups = useQuery({ queryKey: ["codigo-penal-grupos"], queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos") });
+  const cities = groups.data ?? [];
+  const selectedCityId = cities.some((city) => city.id === activeCityId)
+    ? activeCityId
+    : cities.find((city) => city.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? cities[0]?.id ?? "";
+
+  useEffect(() => {
+    if (selectedCityId && selectedCityId !== activeCityId) setActiveCity(selectedCityId);
+  }, [selectedCityId, activeCityId, setActiveCity]);
+
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
-        <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
-        <p className="text-slate-400 mt-2">Cadastre guarnições, viaturas, policiais, suspeitos, veículos, materiais e as patentes, classes e cargos de cada corporação.</p>
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
+          <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
+          <p className="text-slate-400 mt-2">Cadastros compartilhados entre todas as cidades e cadastros exclusivos da cidade selecionada.</p>
+        </div>
+        <div className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Cidade ativa</label>
+          <Select value={selectedCityId} onValueChange={setActiveCity} disabled={groups.isLoading || cities.length === 0}>
+            <SelectTrigger className="w-full" data-testid="cadastros-city-select">
+              <SelectValue>{(value) => cities.find((city) => city.id === value)?.nome ?? "Selecione uma cidade"}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {cities.map((city) => <SelectItem key={city.id} value={city.id}>{city.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-slate-500">A troca altera Viaturas, Policiais, Suspeitos, Veículos e Organizar. Os demais cadastros são compartilhados.</p>
+        </div>
       </div>
+      {groups.isError && <p className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-sm text-red-300">Não foi possível carregar as cidades. Verifique a conexão e tente novamente.</p>}
+      {!groups.isLoading && cities.length === 0 && <p className="rounded-lg border border-amber-500/30 bg-amber-950/10 p-3 text-sm text-amber-200">Nenhuma cidade cadastrada. Crie um grupo na aba Settings → Código Penal antes de adicionar cadastros por cidade.</p>}
       <Tabs defaultValue="guarnicoes">
         <TabsList className="flex-wrap h-auto">
           {Object.values(REGISTRIES).map((c) => (
-            <TabsTrigger key={c.key} value={c.key} data-testid={`tab-${c.key}`}>{c.title}</TabsTrigger>
+            <TabsTrigger key={c.key} value={c.key} data-testid={`tab-${c.key}`}>
+              {c.title}<span className="ml-1 text-[9px] opacity-60">{c.scope === "city" ? "POR CIDADE" : "TODAS AS CIDADES"}</span>
+            </TabsTrigger>
           ))}
-          <TabsTrigger value="organizar" data-testid="tab-organizar">Organizar</TabsTrigger>
+          <TabsTrigger value="organizar" data-testid="tab-organizar">Organizar <span className="ml-1 text-[9px] opacity-60">POR CIDADE</span></TabsTrigger>
         </TabsList>
         {Object.values(REGISTRIES).map((c) => (
           <TabsContent key={c.key} value={c.key} className="pt-4">
