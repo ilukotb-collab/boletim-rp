@@ -313,7 +313,7 @@ export default function Cadastros() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate text-sm font-semibold ${selected ? "text-amber-200" : "text-slate-200"}`}>{group.title}</span>
-                    <span className="mt-0.5 block text-[11px] text-slate-500">{group.items.length} {group.items.length === 1 ? "cadastro" : "cadastros"}</span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500">{group.items.length} cadastros</span>
                   </span>
                 </div>
                 <span className="mt-2.5 hidden text-xs leading-relaxed text-slate-500 sm:block">{group.description}</span>
