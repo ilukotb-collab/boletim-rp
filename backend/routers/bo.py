@@ -215,13 +215,51 @@ async def close_ai_client() -> None:
     _GENAI_CLIENTS.clear()
 
 
+def _gemini_model_candidates() -> list[str]:
+    """Modelo principal seguido de alternativas para falhas de capacidade/latência."""
+    primary = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen").strip()
+    fallback_raw = os.environ.get(
+        "GEMINI_FALLBACK_MODELS",
+        "gemini-4-hydrogen,gemini-3.5-flash-lite",
+    )
+    candidates: list[str] = []
+    for model in [primary, *fallback_raw.split(",")]:
+        model = model.strip()
+        if model and model not in candidates:
+            candidates.append(model)
+    return candidates or ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+
+
+def _gemini_status_code(exc: Exception) -> int | None:
+    """Normaliza os códigos de erro retornados pelas diferentes versões do SDK."""
+    for attr in ("code", "status_code"):
+        value = getattr(exc, attr, None)
+        try:
+            if value is not None:
+                return int(value)
+        except (TypeError, ValueError):
+            pass
+    status = str(getattr(exc, "status", "")).upper()
+    if status in {"UNAVAILABLE", "SERVICE_UNAVAILABLE"}:
+        return 503
+    if status in {"RESOURCE_EXHAUSTED", "TOO_MANY_REQUESTS"}:
+        return 429
+    return None
+
+
 async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(500, "GEMINI_API_KEY não configurada no servidor")
 
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
-    timeout = max(10, int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "45")))
+    models = _gemini_model_candidates()
+    # Um limite por modelo permite trocar de provedor/modelo quando um deles está
+    # sobrecarregado, sem deixar a requisição inteira presa por 45 segundos.
+    per_model_timeout = max(8, min(int(os.environ.get("GEMINI_TIMEOUT_SECONDS", "18")), 30))
+    total_timeout = max(
+        per_model_timeout,
+        min(int(os.environ.get("GEMINI_TOTAL_TIMEOUT_SECONDS", "48")), 60),
+    )
     client = _get_genai_client(api_key).aio
     config_args = {
         "system_instruction": system,
@@ -231,34 +269,88 @@ async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
     }
     if json_mode:
         config_args["response_mime_type"] = "application/json"
+    config = types.GenerateContentConfig(**config_args)
 
-    try:
-        response = await asyncio.wait_for(
-            client.models.generate_content(
-                model=model,
-                contents=text,
-                config=types.GenerateContentConfig(**config_args),
-            ),
-            timeout=timeout,
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + total_timeout
+    last_error: Exception | None = None
+    last_status: int | None = None
+    saw_timeout = False
+
+    for index, model in enumerate(models):
+        remaining = deadline - loop.time()
+        if remaining <= 1:
+            break
+        timeout = min(per_model_timeout, remaining)
+        try:
+            response = await asyncio.wait_for(
+                client.models.generate_content(model=model, contents=text, config=config),
+                timeout=timeout,
+            )
+            result = (response.text or "").strip()
+            if result:
+                if index:
+                    logger.warning(
+                        "Gemini respondeu usando modelo alternativo %s (principal: %s)",
+                        model,
+                        models[0],
+                    )
+                return result
+            last_error = RuntimeError(f"O modelo {model} retornou resposta vazia")
+            logger.warning("Gemini retornou resposta vazia (modelo %s); tentando alternativa", model)
+        except asyncio.TimeoutError as exc:
+            saw_timeout = True
+            last_error = exc
+            logger.warning("Timeout Gemini após %.1fs (modelo %s); tentando alternativa", timeout, model)
+        except Exception as exc:
+            status = _gemini_status_code(exc)
+            last_error = exc
+            last_status = status
+            # 404 também pode indicar que o modelo foi retirado/indisponível para
+            # o projeto. 429/5xx e erros de transporte recebem failover igualmente.
+            retryable = status in {404, 408, 429, 500, 502, 503, 504} or status is None
+            if not retryable:
+                logger.exception("Erro não recuperável ao consultar Gemini (modelo %s)", model)
+                if status in {401, 403}:
+                    raise HTTPException(
+                        502,
+                        "A chave do Gemini foi recusada. Verifique GEMINI_API_KEY e as permissões do projeto.",
+                    ) from exc
+                raise HTTPException(
+                    502,
+                    "Falha ao consultar a IA. Verifique a configuração do Gemini e tente novamente.",
+                ) from exc
+            logger.warning(
+                "Gemini indisponível (modelo %s, HTTP %s); tentando próximo modelo: %s",
+                model,
+                status or "erro de conexão",
+                str(exc)[:300],
+            )
+
+        # Pequeno backoff entre modelos evita disparar várias chamadas simultâneas
+        # durante uma oscilação do serviço. O SDK também possui política de retry.
+        if index < len(models) - 1 and loop.time() < deadline - 1:
+            await asyncio.sleep(min(0.5 * (2 ** index), 1.5))
+
+    if saw_timeout:
+        logger.error(
+            "Todos os modelos Gemini falharam por timeout; modelos tentados: %s",
+            ", ".join(models),
         )
-        result = (response.text or "").strip()
-        if not result:
-            raise HTTPException(502, "A IA retornou uma resposta vazia. Tente novamente.")
-        return result
-    except asyncio.TimeoutError as exc:
-        logger.warning("Timeout Gemini após %ss (modelo %s)", timeout, model)
-        raise HTTPException(504, "A IA demorou mais que o esperado. Tente novamente em instantes.") from exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("Falha ao consultar a API do Gemini")
-        status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-        if status in (429, 500, 502, 503, 504):
-            raise HTTPException(503, "A IA está temporariamente indisponível. Tente novamente em instantes.") from exc
         raise HTTPException(
-            502,
-            "Falha ao consultar a IA. Verifique a configuração do Gemini e tente novamente.",
-        ) from exc
+            504,
+            "A IA não respondeu dentro do limite de tempo, mesmo após tentar modelos alternativos. Tente novamente.",
+        ) from last_error
+
+    logger.error(
+        "Todos os modelos Gemini estão indisponíveis (último status %s): %s",
+        last_status,
+        str(last_error)[:500] if last_error else "sem resposta",
+    )
+    raise HTTPException(
+        503,
+        "A IA está temporariamente indisponível. Tentamos modelos alternativos, mas nenhum conseguiu responder. Tente novamente em instantes.",
+    ) from last_error
 
 
 @router.post("/historico/gerar", response_model=HistoricoResponse)

@@ -27,7 +27,7 @@ Gerador de Boletim de Ocorrência para servidor GTA RP (PM, PC e GCM). Interface
 
 ## API e IA
 - Rotas sob `/api`; o router de B.O exige sessão autenticada.
-- IA usa Google Gemini (`GEMINI_MODEL`, padrão `gemini-3.8-flash`; `GEMINI_API_KEY`). `GEMINI_TIMEOUT_SECONDS` controla o timeout, padrão 45 segundos.
+- IA usa Google Gemini (`GEMINI_MODEL`, padrão `gemini-4-hydrogen`; `GEMINI_API_KEY`). O failover usa `GEMINI_FALLBACK_MODELS` (padrão `gemini-4-hydrogen,gemini-3.5-flash-lite`). `GEMINI_TIMEOUT_SECONDS` define o limite por modelo (18s por padrão) e `GEMINI_TOTAL_TIMEOUT_SECONDS` define o limite total (48s por padrão).
 - O cliente Gemini é reutilizado no processo. As consultas independentes ao MongoDB são paralelizadas, o contexto de cadastros enviado ao modelo é limitado aos itens relevantes, o preenchimento usa saída JSON e baixo nível de raciocínio para reduzir latência. Resposta JSON inválida aciona uma nova tentativa.
 - Falhas/timeout da IA retornam mensagens HTTP específicas (502/503/504) para a interface.
 
