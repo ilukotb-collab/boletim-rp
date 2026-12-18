@@ -1,0 +1,532 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { apiGet, apiPost } from "@/lib/api";
+import { errorMessage } from "@/lib/auth";
+import type { Agora, Artigo, CodigoPenalGrupo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
+import { buildBo, emptyForm, formatArt, type BoForm, type BoFormato } from "@/lib/bo";
+import { REGISTRIES, SIGLA, useRegistry, type Item, type RegKey } from "@/lib/registries";
+import PenalPicker from "@/components/PenalPicker";
+import { RegistrySelect } from "@/components/registry";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+function Section({ n, title, children }: { n: string; title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-slate-800 bg-slate-900/60 backdrop-blur-sm p-5 space-y-4 animate-rise">
+      <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-3">
+        <span className="font-mono text-xs text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">{n}</span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <Label className="text-xs uppercase tracking-wider font-semibold text-slate-400 mb-1.5 block">{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+const DESFECHOS = [
+  "Capturado e conduzido à delegacia",
+  "Rendeu-se e foi conduzido à delegacia",
+  "Ferido, encaminhado ao hospital e depois à delegacia",
+  "Evadiu-se do local, não sendo localizado",
+];
+
+const FLAGS = [
+  ["ordem_parada_desobedecida", "Desobedeceu ordem de parada"],
+  ["fuga_veiculo", "Fuga em veículo"],
+  ["direcao_perigosa", "Direção perigosa / calçada"],
+  ["colisoes", "Colisões (postes, carros)"],
+  ["capotou", "Capotou o veículo"],
+  ["fuga_a_pe", "Fuga a pé"],
+  ["resistencia", "Resistência à prisão"],
+  ["disparos", "Houve disparos"],
+] as const;
+
+const TEXTO_PRE_ESCRITO = "Guarnição COE, Viatura Modelo Hilux 94003, encarregado(a) Sub-Tenente Rita Nascimento e R2 Cabo Bela Vasconcelos. Denuncia de furto qualificado na Av. 23 de Maio próximo a Praça da Sé, ouve flagrante, Suspeito Fugiu em um Uno cor Preta placa ABC1234, Durante longo acompanhamento, capotou e fugiu a pé, os suspeitos Luna Devil RG 149 e Barbie Vasconcelos RG 209 foram capturados e algemados. Apreendemos 2 lockpicks e 1 pistola Glock 18c.";
+
+const DEFAULT_FLAGS: Flags = {
+  ordem_parada_desobedecida: true, fuga_veiculo: true, direcao_perigosa: false, colisoes: false,
+  capotou: false, fuga_a_pe: false, resistencia: false, disparos: false,
+};
+
+const EQUIPE = [
+  ["encarregado", "Encarregado(a)"],
+  ["r2", "R2"],
+  ["aux3", "3° Auxiliar"],
+  ["aux4", "4° Auxiliar"],
+  ["aux5", "5° Auxiliar"],
+] as const;
+
+const ALL_REGS = Object.keys(REGISTRIES) as RegKey[];
+
+export default function BoBuilder() {
+  const qc = useQueryClient();
+  const [form, setForm] = useState<BoForm>(emptyForm);
+  const [artSel, setArtSel] = useState<string[]>([]);
+  const [flags, setFlags] = useState<Flags>(DEFAULT_FLAGS);
+  const [tipoVeiculo, setTipoVeiculo] = useState("");
+  const [desfecho, setDesfecho] = useState(DESFECHOS[0]);
+  const [fatosLivres, setFatosLivres] = useState("");
+  const [relato, setRelato] = useState("");
+  const [formato, setFormato] = useState<BoFormato>("discord");
+  const [storedPenalGroup, setStoredPenalGroup] = useState(() => window.localStorage.getItem("bo:codigo-penal-grupo") ?? "");
+
+  const agora = useQuery({ queryKey: ["agora"], queryFn: () => apiGet<Agora>("/agora") });
+  const penalGroups = useQuery({ queryKey: ["codigo-penal-grupos"], queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos") });
+  const activePenalGroupId = penalGroups.data?.some((g) => g.id === storedPenalGroup)
+    ? storedPenalGroup
+    : penalGroups.data?.find((g) => g.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? penalGroups.data?.[0]?.id ?? "";
+  const activePenalGroup = penalGroups.data?.find((g) => g.id === activePenalGroupId);
+  useEffect(() => {
+    if (activePenalGroupId && activePenalGroupId !== storedPenalGroup) {
+      setStoredPenalGroup(activePenalGroupId);
+      window.localStorage.setItem("bo:codigo-penal-grupo", activePenalGroupId);
+    }
+  }, [activePenalGroupId, storedPenalGroup]);
+  const codigo = useQuery({
+    queryKey: ["codigo-penal", activePenalGroupId],
+    queryFn: () => apiGet<Artigo[]>(`/codigo-penal?grupo_id=${encodeURIComponent(activePenalGroupId)}`),
+    enabled: Boolean(activePenalGroupId),
+  });
+  const guarnicoes = useRegistry("guarnicoes");
+  const viaturas = useRegistry("viaturas");
+  const policiais = useRegistry("policiais");
+  const suspeitos = useRegistry("suspeitos");
+  const veiculos = useRegistry("veiculos");
+  const tipos = useRegistry("tipos-ocorrencia");
+  const materiais = useRegistry("materiais");
+  const situacoes = useRegistry("situacoes-veiculo");
+
+  const set = <K extends keyof BoForm>(k: K, v: BoForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const find = (list: Item[] | undefined, id: string) => (list ?? []).find((x) => x.id === id);
+  const norm = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, " ").trim().toLocaleUpperCase("pt-BR");
+  const selectedGarrison = find(guarnicoes.data, form.guarnicaoId);
+  const allGarrisons = guarnicoes.data ?? [];
+  const specialGarrison = norm(selectedGarrison?.nome ?? "");
+  const isDejemPm = selectedGarrison?.corporacao === "PM" && specialGarrison === "DEJEM PM";
+  const isDecap = selectedGarrison?.corporacao === "PC" && specialGarrison === "DECAP";
+  const isRondaCidada = selectedGarrison?.corporacao === "GCM" && specialGarrison === "RONDA CIDADA";
+  const vehicleGarrisonId = isDejemPm
+    ? allGarrisons.find((item) => item.corporacao === "PM" && norm(item.nome) === "49 BPM M")?.id ?? ""
+    : selectedGarrison?.id ?? "";
+  const eligiblePoliceGarrisons = selectedGarrison && (isDejemPm || isDecap || isRondaCidada)
+    ? new Set(allGarrisons.filter((item) => item.corporacao === selectedGarrison.corporacao).map((item) => item.id))
+    : null;
+  const policeFilter = selectedGarrison
+    ? (person: Item) => eligiblePoliceGarrisons
+      ? eligiblePoliceGarrisons.has(person.guarnicao_id)
+      : person.guarnicao_id === selectedGarrison.id
+    : undefined;
+
+  const artigos = codigo.data ?? [];
+  const selecionados = artigos.filter((a) => artSel.includes(a.art));
+  const data = form.data ?? agora.data?.data ?? "";
+  const hora = form.hora ?? agora.data?.hora ?? "";
+
+  const g = find(guarnicoes.data, form.guarnicaoId);
+  const vtr = find(viaturas.data, form.viaturaId);
+  const tipo = find(tipos.data, form.tipoId);
+  const veic = find(veiculos.data, form.veiculoId);
+  const situacao = find(situacoes.data, form.situacaoId);
+  const envolvidos = form.envolvidos.map((id) => find(suspeitos.data, id)).filter((x): x is Item => Boolean(x));
+  const pol = (id: string) => {
+    const p = find(policiais.data, id);
+    return p ? [p.patente, p.nome].filter(Boolean).join(" ") : "";
+  };
+  const matLinhas = form.materiais
+    .map((m) => { const it = find(materiais.data, m.materialId); return it ? `${m.qtd ? `${m.qtd} ` : ""}${it.nome}` : ""; })
+    .filter(Boolean);
+
+  const boText = buildBo({
+      sigla: g ? SIGLA[g.corporacao] ?? "BO" : "BO",
+      guarnicao: g?.nome ?? "",
+      prefixo: vtr?.prefixo ?? "",
+      moto: vtr?.tipo === "moto",
+      tipo: tipo?.nome ?? "",
+      data, hora,
+      equipe: { encarregado: pol(form.encarregado), r2: pol(form.r2), aux3: pol(form.aux3), aux4: pol(form.aux4), aux5: pol(form.aux5) },
+      local: form.local,
+      artigos: selecionados,
+      incluirTotais: form.incluirTotais,
+      historico: form.historico,
+      materiais: matLinhas,
+      envolvidos: envolvidos.map((s) => ({ nome: s.nome, id: s.rg })),
+      veiculo: { modelo: veic?.modelo ?? "", cor: veic?.cor ?? "", placa: veic?.placa ?? "", situacao: situacao?.nome ?? "" },
+  }, formato);
+
+  const gerar = useMutation({
+    mutationFn: () => {
+      const body: HistoricoRequest = {
+        ...flags,
+        grupo_id: activePenalGroupId,
+        guarnicao: g?.nome ?? "",
+        tipo_ocorrencia: tipo?.nome ?? "",
+        local_denuncia: form.local,
+        tipo_veiculo: tipoVeiculo || (veic ? [veic.modelo, veic.cor].filter(Boolean).join(" ") : ""),
+        envolvidos: envolvidos.map((e) => `${e.nome} RG: ${e.rg}`).join("; "),
+        desfecho,
+        materiais: matLinhas.join("; "),
+        artigos: selecionados.map((a) => `${formatArt(a.art)} ${a.crime}`),
+        fatos_livres: fatosLivres,
+      };
+      return apiPost<HistoricoResponse>("/historico/gerar", body);
+    },
+    onSuccess: (r) => { set("historico", r.historico); toast.success("Histórico gerado pela IA!"); },
+    onError: (e) => toast.error(errorMessage(e, "Não foi possível gerar o histórico. Tente novamente.")),
+  });
+
+  const preencher = useMutation({
+    mutationFn: () => apiPost<PreencherResponse>("/bo/preencher", { relato, grupo_id: activePenalGroupId } satisfies PreencherRequest),
+    onSuccess: (r) => {
+      ALL_REGS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      setForm((f) => ({
+        ...f,
+        guarnicaoId: r.guarnicao_id || f.guarnicaoId,
+        viaturaId: r.viatura_id || f.viaturaId,
+        tipoId: r.tipo_id || f.tipoId,
+        local: r.local || f.local,
+        encarregado: r.encarregado || f.encarregado,
+        r2: r.r2 || f.r2,
+        aux3: r.aux3 || f.aux3,
+        aux4: r.aux4 || f.aux4,
+        aux5: r.aux5 || f.aux5,
+        envolvidos: r.suspeito_ids.length ? r.suspeito_ids : f.envolvidos,
+        veiculoId: r.veiculo_id || f.veiculoId,
+        situacaoId: r.veiculo_situacao_id || f.situacaoId,
+        materiais: r.materiais.length ? r.materiais.map((m) => ({ materialId: m.material_id, qtd: m.qtd })) : f.materiais,
+        historico: r.historico || f.historico,
+      }));
+      if (r.artigos.length) setArtSel(r.artigos);
+      setFlags(r.flags);
+      if (r.tipo_veiculo) setTipoVeiculo(r.tipo_veiculo);
+      if (r.desfecho) setDesfecho(r.desfecho);
+      setFatosLivres(relato);
+      toast.success("B.O preenchido pela IA! Revise os campos.");
+      if (r.criados.length) toast.info(`Cadastrados automaticamente: ${r.criados.join(", ")}`);
+    },
+    onError: (e) => toast.error(errorMessage(e, "Não foi possível preencher o B.O. Tente novamente.")),
+  });
+
+  const toggleArt = (art: string) =>
+    setArtSel((s) => (s.includes(art) ? s.filter((x) => x !== art) : [...s, art]));
+
+  const registrarLogBo = async (origem: "copiado" | "baixado") => {
+    try {
+      await apiPost("/bo/registrar", { texto: boText, origem });
+    } catch (e) {
+      toast.error(`O B.O foi ${origem}, mas não foi possível registrar o autor no log: ${errorMessage(e)}`);
+    }
+  };
+
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(boText);
+      toast.success("B.O copiado para a área de transferência!");
+      await registrarLogBo("copiado");
+    } catch {
+      toast.error("Não foi possível copiar o B.O. Verifique a permissão da área de transferência.");
+    }
+  };
+
+  const baixar = () => {
+    const blob = new Blob([boText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `BO_${vtr?.prefixo || "viatura"}_${data.replaceAll("/", "-")}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    void registrarLogBo("baixado");
+  };
+
+  const limpar = () => {
+    setForm(emptyForm());
+    setArtSel([]);
+    setFatosLivres("");
+    setTipoVeiculo("");
+    setRelato("");
+    setFlags(DEFAULT_FLAGS);
+    setDesfecho(DESFECHOS[0]);
+    qc.invalidateQueries({ queryKey: ["agora"] });
+    toast("Formulário limpo");
+  };
+
+  const envIds = form.envolvidos.filter(Boolean);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-7 space-y-6">
+        <div>
+          <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">PM · PC · GCM</p>
+          <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">BO Polícia</h1>
+          <p className="text-slate-400 mt-2 max-w-xl">Digite o relato e deixe a IA preencher tudo — ou preencha manualmente. O B.O é montado ao vivo ao lado.</p>
+          <div className="mt-4 max-w-sm rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+            <label htmlFor="bo-penal-group" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Cidade / Código penal ativo</label>
+            <select
+              id="bo-penal-group"
+              data-testid="bo-penal-group-select"
+              value={activePenalGroupId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setStoredPenalGroup(nextId);
+                window.localStorage.setItem("bo:codigo-penal-grupo", nextId);
+                setArtSel([]);
+              }}
+              className="h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-blue-500"
+              disabled={penalGroups.isLoading || !(penalGroups.data?.length)}
+            >
+              {(penalGroups.data ?? []).map((group) => <option key={group.id} value={group.id}>{group.nome}</option>)}
+            </select>
+            <p className="mt-1.5 text-[11px] text-slate-500">A IA usa apenas os artigos de {activePenalGroup?.nome ?? "cidade selecionada"}.</p>
+          </div>
+        </div>
+
+        <section className="rounded-xl border border-blue-500/40 bg-gradient-to-br from-blue-950/60 to-slate-900/60 p-5 space-y-3 animate-rise">
+          <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-2">
+            <Wand2 className="size-5 text-amber-400" /> Preenchimento automático com IA
+          </h2>
+          <Textarea
+            data-testid="ia-relato-input"
+            rows={4}
+            placeholder="Ex: Guarnição ROMU, viatura GCM-102, encarregado Sgt Rocha e R2 Sd Lima. Denúncia de furto qualificado na Praça Legion. Suspeito João Silva RG 5521 fugiu num Sultan preto placa ABC1234, capotou e fugiu a pé. Apreendemos 2 lockpicks e 1 pistola."
+            value={relato}
+            onChange={(e) => setRelato(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setRelato(TEXTO_PRE_ESCRITO)}>
+              Texto Pré-Escrito
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setRelato("") } disabled={!relato}>
+              Limpar Preenchimento
+            </Button>
+          </div>
+          <Button
+            data-testid="ia-preencher-button"
+            onClick={() => preencher.mutate()}
+            disabled={preencher.isPending || relato.trim().length < 3}
+            className={preencher.isPending ? "animate-beacon" : ""}
+          >
+            <Sparkles className="size-4" />
+            {preencher.isPending ? "Preenchendo B.O…" : "Preencher B.O com IA"}
+          </Button>
+          <p className="text-xs text-slate-500">A IA confere os artigos com as regras da cidade ativa; essa análise pode levar um pouco mais de tempo. Suspeitos, veículos, materiais, policiais e tipos não cadastrados serão cadastrados automaticamente.</p>
+        </section>
+
+        <Section n="01" title="Guarnição & Equipe">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Guarnição">
+              <RegistrySelect
+                reg="guarnicoes" testid="bo-guarnicao-select" value={form.guarnicaoId}
+                onChange={(id) => {
+                  const nextGarrison = find(guarnicoes.data, id);
+                  const nextVehicleGarrisonId = nextGarrison?.corporacao === "PM" && norm(nextGarrison.nome) === "DEJEM PM"
+                    ? allGarrisons.find((item) => item.corporacao === "PM" && norm(item.nome) === "49 BPM M")?.id ?? ""
+                    : id;
+                  setForm((f) => ({
+                    ...f,
+                    guarnicaoId: id,
+                    viaturaId: find(viaturas.data, f.viaturaId)?.guarnicao_id === nextVehicleGarrisonId ? f.viaturaId : "",
+                    encarregado: "", r2: "", aux3: "", aux4: "", aux5: "",
+                  }));
+                }}
+              />
+            </Field>
+            <Field label="Prefixo da viatura">
+              <RegistrySelect
+                reg="viaturas" testid="bo-viatura-select" value={form.viaturaId}
+                onChange={(id) => set("viaturaId", id)}
+                filter={form.guarnicaoId ? (v) => v.guarnicao_id === vehicleGarrisonId : undefined}
+                defaults={vehicleGarrisonId ? { guarnicao_id: vehicleGarrisonId } : undefined}
+              />
+            </Field>
+            <Field label="Tipo de ocorrência" className="sm:col-span-2">
+              <RegistrySelect reg="tipos-ocorrencia" testid="bo-tipo-select" value={form.tipoId} onChange={(id) => set("tipoId", id)} />
+            </Field>
+            <Field label="Data">
+              <Input data-testid="bo-data-input" value={data} onChange={(e) => set("data", e.target.value)} />
+            </Field>
+            <Field label="Hora">
+              <Input data-testid="bo-hora-input" value={hora} onChange={(e) => set("hora", e.target.value)} />
+            </Field>
+            {EQUIPE.map(([k, label]) => (
+              <Field key={k} label={label}>
+                <RegistrySelect
+                  reg="policiais" testid={`bo-${k}-select`} value={form[k]} onChange={(id) => set(k, id)}
+                  allowNone filter={policeFilter}
+                />
+              </Field>
+            ))}
+          </div>
+        </Section>
+
+        <Section n="02" title="Local dos fatos">
+          <Field label="Local (uma linha por item)">
+            <Textarea data-testid="bo-local-input" rows={2} placeholder="Ex: Praça Legion Square, próximo ao estacionamento" value={form.local} onChange={(e) => set("local", e.target.value)} />
+          </Field>
+        </Section>
+
+        <Section n="03" title="Natureza da ocorrência">
+          <PenalPicker artigos={artigos} selected={artSel} onToggle={toggleArt} loading={codigo.isLoading} />
+          <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+            <Checkbox data-testid="bo-incluir-totais-checkbox" checked={form.incluirTotais} onCheckedChange={(v) => set("incluirTotais", Boolean(v))} />
+            Incluir pena/multa/fiança totais no B.O
+          </label>
+        </Section>
+
+        <Section n="04" title="Envolvido(s) & Veículo">
+          <div className="space-y-3">
+            {form.envolvidos.map((id, i) => (
+              <div key={i} className="flex gap-2 items-end">
+                <Field label={`Envolvido ${i + 1}`} className="flex-1 min-w-0">
+                  <RegistrySelect
+                    reg="suspeitos" testid={`bo-envolvido-select-${i}`} value={id}
+                    onChange={(v) => set("envolvidos", form.envolvidos.map((x, j) => (j === i ? v : x)))}
+                  />
+                </Field>
+                <Button
+                  variant="ghost" size="icon" aria-label="Remover envolvido"
+                  data-testid={`bo-envolvido-remove-${i}`}
+                  disabled={form.envolvidos.length === 1}
+                  onClick={() => set("envolvidos", form.envolvidos.filter((_, j) => j !== i))}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ))}
+            <Button variant="secondary" size="sm" data-testid="bo-add-envolvido-button" onClick={() => set("envolvidos", [...form.envolvidos, ""])}>
+              <Plus className="size-4" /> Adicionar envolvido
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800">
+            <Field label={envIds.length ? "Veículo (dos envolvidos)" : "Veículo"} className="sm:col-span-3">
+              <RegistrySelect
+                reg="veiculos" testid="bo-veiculo-select" value={form.veiculoId} allowNone
+                onChange={(id) => set("veiculoId", id)}
+                filter={envIds.length ? (v) => envIds.includes(v.suspeito_id) : undefined}
+                defaults={envIds[0] ? { suspeito_id: envIds[0] } : undefined}
+              />
+            </Field>
+            <Field label="Situação" className="sm:col-span-3">
+              <RegistrySelect reg="situacoes-veiculo" testid="bo-veiculo-situacao-select" value={form.situacaoId} allowNone onChange={(id) => set("situacaoId", id)} />
+            </Field>
+          </div>
+        </Section>
+
+        <Section n="05" title="Material apreendido">
+          <div className="space-y-3">
+            {form.materiais.map((m, i) => (
+              <div key={i} className="flex gap-2 items-end">
+                <Field label="Qtd" className="w-20 shrink-0">
+                  <Input
+                    data-testid={`bo-material-qtd-${i}`} placeholder="01" value={m.qtd}
+                    onChange={(e) => set("materiais", form.materiais.map((x, j) => (j === i ? { ...x, qtd: e.target.value } : x)))}
+                  />
+                </Field>
+                <Field label={`Material ${i + 1}`} className="flex-1 min-w-0">
+                  <RegistrySelect
+                    reg="materiais" testid={`bo-material-select-${i}`} value={m.materialId}
+                    onChange={(v) => set("materiais", form.materiais.map((x, j) => (j === i ? { ...x, materialId: v } : x)))}
+                  />
+                </Field>
+                <Button
+                  variant="ghost" size="icon" aria-label="Remover material" data-testid={`bo-material-remove-${i}`}
+                  disabled={form.materiais.length === 1}
+                  onClick={() => set("materiais", form.materiais.filter((_, j) => j !== i))}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ))}
+            <Button variant="secondary" size="sm" data-testid="bo-add-material-button" onClick={() => set("materiais", [...form.materiais, { materialId: "", qtd: "" }])}>
+              <Plus className="size-4" /> Adicionar material
+            </Button>
+          </div>
+        </Section>
+
+        <Section n="06" title="Histórico (IA)">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Veículo do suspeito (para a IA)">
+              <Input data-testid="ia-tipo-veiculo-input" placeholder="Ex: motocicleta, sedan preto, a pé" value={tipoVeiculo} onChange={(e) => setTipoVeiculo(e.target.value)} />
+            </Field>
+            <Field label="Desfecho">
+              <Select value={desfecho} onValueChange={(v: string) => setDesfecho(v)}>
+                <SelectTrigger className="w-full" data-testid="ia-desfecho-select"><SelectValue>{(v) => v as string}</SelectValue></SelectTrigger>
+                <SelectContent>
+                  {[...new Set([...DESFECHOS, desfecho])].map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {FLAGS.map(([k, label]) => (
+              <label key={k} className="flex items-center gap-2 rounded-md border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm cursor-pointer hover:border-blue-500/40 transition-colors duration-150">
+                <Checkbox data-testid={`ia-flag-${k}`} checked={flags[k]} onCheckedChange={(v) => setFlags((f) => ({ ...f, [k]: Boolean(v) }))} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <Field label="O que aconteceu (relato livre)">
+            <Textarea data-testid="ia-fatos-livres-input" rows={3} placeholder="Ex: o suspeito jogou uma sacola pela janela durante a fuga…" value={fatosLivres} onChange={(e) => setFatosLivres(e.target.value)} />
+          </Field>
+          <Button
+            data-testid="ia-gerar-historico-button"
+            onClick={() => gerar.mutate()}
+            disabled={gerar.isPending}
+            className={gerar.isPending ? "animate-beacon w-full sm:w-auto" : "w-full sm:w-auto"}
+          >
+            <Sparkles className="size-4" />
+            {gerar.isPending ? "Redigindo histórico…" : "Gerar histórico com IA"}
+          </Button>
+          <Field label="Histórico da ocorrência (editável)">
+            <Textarea data-testid="bo-historico-input" rows={9} className="font-mono text-sm" placeholder="Clique em “Gerar histórico com IA” ou escreva aqui." value={form.historico} onChange={(e) => set("historico", e.target.value)} />
+          </Field>
+        </Section>
+      </div>
+
+      <aside className="lg:col-span-5 lg:sticky lg:top-20 space-y-3">
+        <div className="flex items-center justify-between">
+          <p className="text-xs uppercase tracking-[0.2em] font-semibold text-slate-400 flex items-center gap-2">
+            <span className="size-2 rounded-full bg-emerald-400 animate-pulse" /> Prévia ao vivo
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={limpar} data-testid="bo-limpar-button"><Eraser className="size-4" /> Limpar Tudo</Button>
+            <Button size="sm" variant="outline" onClick={baixar} data-testid="bo-baixar-button"><Download className="size-4" /> .txt</Button>
+            <Button size="sm" onClick={copiar} data-testid="bo-copiar-button" className="bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition-transform"><Copy className="size-4" /> Copiar B.O</Button>
+          </div>
+        </div>
+        <div className="inline-flex rounded-md border border-slate-800 bg-slate-950/60 p-0.5" role="tablist">
+          {(["discord", "texto"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              data-testid={`bo-formato-${f}`}
+              onClick={() => setFormato(f)}
+              className={`px-3 py-1 text-xs font-semibold uppercase tracking-wider rounded transition-colors duration-150 ${formato === f ? "bg-blue-600 text-white" : "text-slate-400 hover:text-slate-100"}`}
+            >
+              {f === "discord" ? "Discord" : "Texto simples"}
+            </button>
+          ))}
+        </div>
+        <pre
+          data-testid="bo-preview"
+          className="bg-terminal border border-slate-800 rounded-xl p-5 font-mono text-[13px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words max-h-[calc(100vh-9rem)] overflow-y-auto shadow-2xl shadow-blue-950/40"
+        >
+          {boText}
+        </pre>
+      </aside>
+    </div>
+  );
+}
