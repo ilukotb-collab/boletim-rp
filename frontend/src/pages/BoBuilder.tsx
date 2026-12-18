@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import type { Agora, Artigo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
+import { errorMessage } from "@/lib/auth";
 import { buildBo, emptyForm, formatArt, type BoForm, type BoFormato } from "@/lib/bo";
 import { REGISTRIES, SIGLA, useRegistry, type Item, type RegKey } from "@/lib/registries";
 import PenalPicker from "@/components/PenalPicker";
@@ -100,12 +101,20 @@ export default function BoBuilder() {
   const hora = form.hora ?? agora.data?.hora ?? "";
 
   const g = find(guarnicoes.data, form.guarnicaoId);
+  const isDejemPM = g?.corporacao === "PM" && /DEJEM/i.test(g.nome);
+  const isDecap = g?.corporacao === "PC" && /DECAP/i.test(g.nome);
+  const isRondaCidada = g?.corporacao === "GCM" && /RONDA\s*CIDADÃ/i.test(g.nome);
+  const specialCorp = isDejemPM ? "PM" : isDecap ? "PC" : isRondaCidada ? "GCM" : "";
+  const specialCorpIds = new Set((guarnicoes.data ?? []).filter((x) => x.corporacao === specialCorp).map((x) => x.id));
+  const dejemViaturaGuarnicao = (guarnicoes.data ?? []).find((x) => x.corporacao === "PM" && /49º?\s*BPM\/M/i.test(x.nome));
+  const policeFilter = (p: Item) => !form.guarnicaoId || (specialCorp ? specialCorpIds.has(p.guarnicao_id) : p.guarnicao_id === form.guarnicaoId);
+  const vehicleFilter = (v: Item) => !form.guarnicaoId || (isDejemPM ? v.guarnicao_id === dejemViaturaGuarnicao?.id : v.guarnicao_id === form.guarnicaoId);
   const vtr = find(viaturas.data, form.viaturaId);
   const tipo = find(tipos.data, form.tipoId);
   const veic = find(veiculos.data, form.veiculoId);
   const situacao = find(situacoes.data, form.situacaoId);
   const envolvidos = form.envolvidos.map((id) => find(suspeitos.data, id)).filter((x): x is Item => Boolean(x));
-  const pol = (id: string) => { const p = find(policiais.data, id); return p ? REGISTRIES.policiais.label(p) : ""; };
+  const pol = (id: string) => { const p = find(policiais.data, id); return p ? `${p.patente ? `${p.patente} ` : ""}${p.nome}` : ""; };
   const matLinhas = form.materiais
     .map((m) => { const it = find(materiais.data, m.materialId); return it ? `${m.qtd ? `${m.qtd} ` : ""}${it.nome}` : ""; })
     .filter(Boolean);
@@ -144,7 +153,7 @@ export default function BoBuilder() {
       return apiPost<HistoricoResponse>("/historico/gerar", body);
     },
     onSuccess: (r) => { set("historico", r.historico); toast.success("Histórico gerado pela IA!"); },
-    onError: () => toast.error("Não foi possível gerar o histórico. Tente novamente."),
+    onError: (e) => toast.error(errorMessage(e, "Não foi possível gerar o histórico. Tente novamente.")),
   });
 
   const preencher = useMutation({
@@ -176,24 +185,34 @@ export default function BoBuilder() {
       toast.success("B.O preenchido pela IA! Revise os campos.");
       if (r.criados.length) toast.info(`Cadastrados automaticamente: ${r.criados.join(", ")}`);
     },
-    onError: () => toast.error("Não foi possível preencher o B.O. Tente novamente."),
+    onError: (e) => toast.error(errorMessage(e, "Não foi possível preencher o B.O. Tente novamente.")),
   });
 
   const toggleArt = (art: string) =>
     setArtSel((s) => (s.includes(art) ? s.filter((x) => x !== art) : [...s, art]));
 
+  const registrarGeracao = async () => {
+    try {
+      await apiPost("/logs/bo", { formato, guarnicao: g?.nome ?? "", viatura: vtr?.prefixo ?? "" });
+    } catch {
+      toast.error("O B.O foi gerado, mas não foi possível registrar a autoria no log.");
+    }
+  };
+
   const copiar = async () => {
     await navigator.clipboard.writeText(boText);
+    await registrarGeracao();
     toast.success("B.O copiado para a área de transferência!");
   };
 
-  const baixar = () => {
+  const baixar = async () => {
     const blob = new Blob([boText], { type: "text/plain;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `BO_${vtr?.prefixo || "viatura"}_${data.replaceAll("/", "-")}.txt`;
     a.click();
     URL.revokeObjectURL(a.href);
+    await registrarGeracao();
   };
 
   const limpar = () => {
@@ -248,8 +267,8 @@ export default function BoBuilder() {
               <RegistrySelect
                 reg="guarnicoes" testid="bo-guarnicao-select" value={form.guarnicaoId}
                 onChange={(id) => setForm((f) => ({
-                  ...f, guarnicaoId: id,
-                  viaturaId: find(viaturas.data, f.viaturaId)?.guarnicao_id === id ? f.viaturaId : "",
+                  ...f, guarnicaoId: id, viaturaId: "",
+                  encarregado: "", r2: "", aux3: "", aux4: "", aux5: "",
                 }))}
               />
             </Field>
@@ -257,8 +276,8 @@ export default function BoBuilder() {
               <RegistrySelect
                 reg="viaturas" testid="bo-viatura-select" value={form.viaturaId}
                 onChange={(id) => set("viaturaId", id)}
-                filter={form.guarnicaoId ? (v) => v.guarnicao_id === form.guarnicaoId : undefined}
-                defaults={form.guarnicaoId ? { guarnicao_id: form.guarnicaoId } : undefined}
+                filter={form.guarnicaoId ? vehicleFilter : undefined}
+                defaults={form.guarnicaoId ? { guarnicao_id: isDejemPM ? (dejemViaturaGuarnicao?.id ?? "") : form.guarnicaoId } : undefined}
               />
             </Field>
             <Field label="Tipo de ocorrência" className="sm:col-span-2">
@@ -272,7 +291,7 @@ export default function BoBuilder() {
             </Field>
             {EQUIPE.map(([k, label]) => (
               <Field key={k} label={label}>
-                <RegistrySelect reg="policiais" testid={`bo-${k}-select`} value={form[k]} onChange={(id) => set(k, id)} allowNone />
+                <RegistrySelect reg="policiais" testid={`bo-${k}-select`} value={form[k]} onChange={(id) => set(k, id)} allowNone filter={form.guarnicaoId ? policeFilter : undefined} />
               </Field>
             ))}
           </div>

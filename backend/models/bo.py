@@ -47,6 +47,7 @@ class PolicialIn(BaseModel):
     nome: str = Field(min_length=1)
     patente: str = ""
     id_rp: str = ""
+    guarnicao_id: str = ""
 
 
 class Policial(PolicialIn):

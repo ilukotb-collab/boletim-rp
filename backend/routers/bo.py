@@ -1,15 +1,19 @@
+import asyncio
 import json
 import os
+import uuid
 import re
-from datetime import datetime
+import unicodedata
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
 
 from lib.db import db
+from lib.auth import get_current_user, require_admin
 from lib.penal_code import PENAL_CODE
 from models.bo import (
     Agora, Artigo, Flags, Guarnicao, GuarnicaoIn, HistoricoRequest, HistoricoResponse,
@@ -31,6 +35,35 @@ async def agora():
     return Agora(data=now.strftime("%d/%m/%Y"), hora=now.strftime("%H:%M"))
 
 
+# ---- Auditoria ----
+async def _write_log(user: dict, action: str, category: str, description: str, details: dict | None = None) -> None:
+    await db.audit_logs.insert_one({
+        "id": str(uuid.uuid4()), "action": action, "category": category,
+        "description": description, "details": details or {},
+        "user_id": user.get("id", ""), "username": user.get("username", ""),
+        "nome": user.get("nome", ""), "created_at": datetime.now(timezone.utc),
+    })
+
+
+class BOLogRequest(BaseModel):
+    conteudo: str = ""
+    formato: str = ""
+    guarnicao: str = ""
+    viatura: str = ""
+
+
+@router.post("/logs/bo")
+async def registrar_bo_log(body: BOLogRequest, user: dict = Depends(get_current_user)):
+    await _write_log(user, "bo_gerado", "boletim", "Gerou/Exportou um B.O", body.model_dump())
+    return {"ok": True}
+
+
+@router.get("/logs")
+async def listar_logs(_: dict = Depends(require_admin), limit: int = 500):
+    limit = max(1, min(limit, 1000))
+    return await db.audit_logs.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+
+
 # ---- CRUD genérico para cadastros ----
 def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[BaseModel]) -> None:
     col = db[collection]
@@ -40,23 +73,30 @@ def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[Bas
         return await col.find({}, {"_id": 0}).to_list(2000)
 
     @router.post(f"/{path}", response_model=Out, name=f"create_{path}")
-    async def create_item(body: In):  # type: ignore[valid-type]
+    async def create_item(body: In, user: dict = Depends(get_current_user)):  # type: ignore[valid-type]
         obj = Out(**body.model_dump())
         await col.insert_one(obj.model_dump())
+        await _write_log(user, "cadastro_criado", path, f"Criou {path}", {"registro_id": obj.id, "dados": body.model_dump()})
         return obj
 
     @router.put(f"/{path}/{{item_id}}", response_model=Out, name=f"update_{path}")
-    async def update_item(item_id: str, body: In):  # type: ignore[valid-type]
+    async def update_item(item_id: str, body: In, user: dict = Depends(get_current_user)):  # type: ignore[valid-type]
+        old = await col.find_one({"id": item_id}, {"_id": 0})
+        if not old:
+            raise HTTPException(404, "não encontrado")
         res = await col.update_one({"id": item_id}, {"$set": body.model_dump()})
         if res.matched_count == 0:
             raise HTTPException(404, "não encontrado")
+        await _write_log(user, "cadastro_editado", path, f"Editou {path}", {"registro_id": item_id, "antes": old, "depois": body.model_dump()})
         return Out(id=item_id, **body.model_dump())
 
     @router.delete(f"/{path}/{{item_id}}", name=f"delete_{path}")
-    async def delete_item(item_id: str):
+    async def delete_item(item_id: str, user: dict = Depends(get_current_user)):
+        old = await col.find_one({"id": item_id}, {"_id": 0})
         res = await col.delete_one({"id": item_id})
         if res.deleted_count == 0:
             raise HTTPException(404, "não encontrado")
+        await _write_log(user, "cadastro_excluido", path, f"Excluiu {path}", {"registro_id": item_id, "dados": old or {}})
         return {"ok": True}
 
 
@@ -112,36 +152,36 @@ def _sim(v: bool) -> str:
     return "SIM" if v else "NÃO"
 
 
-async def _llm(system: str, text: str) -> str:
+async def _llm(system: str, text: str, *, json_mode: bool = False, max_output_tokens: int = 1800) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(500, "GEMINI_API_KEY não configurada no servidor")
 
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
     client = genai.Client(api_key=api_key).aio
+    config = types.GenerateContentConfig(
+        system_instruction=system,
+        temperature=0.1,
+        max_output_tokens=max_output_tokens,
+        response_mime_type="application/json" if json_mode else "text/plain",
+    )
     try:
-        response = await client.models.generate_content(
-            model=model,
-            contents=text,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                temperature=0.2,
-            ),
+        response = await asyncio.wait_for(
+            client.models.generate_content(model=model, contents=text, config=config),
+            timeout=float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "45")),
         )
         result = (response.text or "").strip()
         if not result:
             raise HTTPException(502, "O Gemini retornou uma resposta vazia")
         return result
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(504, "A IA demorou mais que o esperado. Tente novamente.") from exc
     except HTTPException:
         raise
     except Exception as exc:
-        # Registra o erro no Render sem expor a chave ao usuário.
         import logging
         logging.exception("Falha ao consultar a API do Gemini")
-        raise HTTPException(
-            502,
-            "Falha ao consultar a API do Gemini. Verifique a chave, o modelo e os limites da conta.",
-        ) from exc
+        raise HTTPException(502, "Falha ao consultar a IA. Verifique a chave, o modelo e os limites da conta.") from exc
     finally:
         await client.aclose()
 
@@ -167,7 +207,7 @@ async def gerar_historico(req: HistoricoRequest):
         f"Artigos enquadrados: {', '.join(req.artigos) or 'nenhum informado'}\n"
         f"Relato livre do policial: {req.fatos_livres or '—'}"
     )
-    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico.")
+    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico.", max_output_tokens=1200)
     return HistoricoResponse(historico=text)
 
 
@@ -178,11 +218,11 @@ SCHEMA_PREENCHER = """{
   "tipo": {"id": "<id existente ou vazio>", "nome": "<nome se novo>"},
   "local": "<local dos fatos>",
   "equipe": {
-    "encarregado": {"id": "", "nome": "", "patente": ""},
-    "r2": {"id": "", "nome": "", "patente": ""},
-    "aux3": {"id": "", "nome": "", "patente": ""},
-    "aux4": {"id": "", "nome": "", "patente": ""},
-    "aux5": {"id": "", "nome": "", "patente": ""}
+    "encarregado": {"id": "", "nome": "", "patente": "", "guarnicao_id": ""},
+    "r2": {"id": "", "nome": "", "patente": "", "guarnicao_id": ""},
+    "aux3": {"id": "", "nome": "", "patente": "", "guarnicao_id": ""},
+    "aux4": {"id": "", "nome": "", "patente": "", "guarnicao_id": ""},
+    "aux5": {"id": "", "nome": "", "patente": "", "guarnicao_id": ""}
   },
   "envolvidos": [{"id": "<id existente ou vazio>", "nome": "", "rg": ""}],
   "veiculo": {"id": "<id existente ou vazio>", "modelo": "", "cor": "", "placa": ""},
@@ -208,7 +248,7 @@ def _parse_json(text: str) -> dict:
 
 
 async def _ensure(col: str, ref: dict | None, model: type[BaseModel], data: dict, key: str,
-                  label: str, criados: list[str]) -> str:
+                  label: str, criados: list[str], user: dict | None = None) -> str:
     """Retorna o id existente, encontra pelo nome (case-insensitive) ou cadastra um novo."""
     ref = ref or {}
     rid = str(ref.get("id") or "")
@@ -223,7 +263,28 @@ async def _ensure(col: str, ref: dict | None, model: type[BaseModel], data: dict
     obj = model(**data)
     await db[col].insert_one(obj.model_dump())
     criados.append(f"{label}: {name}")
+    if user:
+        await _write_log(user, "cadastro_criado", col, f"Cadastro {label} criado automaticamente pela IA", {"registro_id": obj.id, "dados": obj.model_dump(), "origem": "IA"})
     return obj.id  # type: ignore[attr-defined]
+
+
+def _relevant_docs(docs: list[dict], relato: str, fields: list[str], limit: int = 70) -> list[dict]:
+    """Reduz o contexto enviado ao modelo, mantendo primeiro os cadastros citados no relato."""
+    def normalize(value: str) -> str:
+        raw = unicodedata.normalize("NFKD", value.lower())
+        return "".join(ch for ch in raw if not unicodedata.combining(ch))
+
+    tokens = {t for t in re.findall(r"[a-z0-9]+", normalize(relato)) if len(t) >= 3}
+    ranked: list[tuple[int, int, dict]] = []
+    for index, doc in enumerate(docs):
+        value = normalize(" ".join(str(doc.get(field, "")) for field in fields))
+        score = sum(1 for token in tokens if token in value)
+        if score:
+            ranked.append((score, -index, doc))
+    if not ranked:
+        return docs[:limit]
+    ranked.sort(reverse=True, key=lambda item: (item[0], item[1]))
+    return [item[2] for item in ranked[:limit]]
 
 
 def _fmt(docs: list[dict], fields: list[str]) -> str:
@@ -231,31 +292,34 @@ def _fmt(docs: list[dict], fields: list[str]) -> str:
 
 
 @router.post("/bo/preencher", response_model=PreencherResponse)
-async def preencher_bo(req: PreencherRequest):
+async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_user)):
     proj = {"_id": 0}
-    guarn = await db.guarnicoes.find({}, proj).to_list(500)
-    viat = await db.viaturas.find({}, proj).to_list(1000)
-    pols = await db.policiais.find({}, proj).to_list(1000)
-    susp = await db.suspeitos.find({}, proj).to_list(2000)
-    veics = await db.veiculos.find({}, proj).to_list(2000)
-    tipos = await db.tipos_ocorrencia.find({}, proj).to_list(1000)
-    mats = await db.materiais.find({}, proj).to_list(1000)
-    grupos = {g["id"]: g["nome"] for g in await db.material_grupos.find({}, proj).to_list(500)}
+    guarn, viat, pols, susp, veics, tipos, mats, grupos_docs, sits = await asyncio.gather(
+        db.guarnicoes.find({}, proj).to_list(500),
+        db.viaturas.find({}, proj).to_list(1000),
+        db.policiais.find({}, proj).to_list(1000),
+        db.suspeitos.find({}, proj).to_list(2000),
+        db.veiculos.find({}, proj).to_list(2000),
+        db.tipos_ocorrencia.find({}, proj).to_list(1000),
+        db.materiais.find({}, proj).to_list(1000),
+        db.material_grupos.find({}, proj).to_list(500),
+        db.situacoes_veiculo.find({}, proj).to_list(200),
+    )
+    grupos = {g["id"]: g["nome"] for g in grupos_docs}
     for m in mats:
         m["grupo"] = grupos.get(m.get("grupo_id", ""), "item único")
-    sits = await db.situacoes_veiculo.find({}, proj).to_list(200)
 
     contexto = (
         f"GUARNIÇÕES (id | nome | corporação):\n{_fmt(guarn, ['nome', 'corporacao'])}\n\n"
-        f"VIATURAS (id | prefixo | guarnicao_id | tipo):\n{_fmt(viat, ['prefixo', 'guarnicao_id', 'tipo'])}\n\n"
-        f"POLICIAIS (id | patente | nome | id_rp):\n{_fmt(pols, ['patente', 'nome', 'id_rp'])}\n\n"
-        f"SUSPEITOS (id | nome | rg):\n{_fmt(susp, ['nome', 'rg'])}\n\n"
-        f"VEÍCULOS (id | suspeito_id | modelo | cor | placa):\n{_fmt(veics, ['suspeito_id', 'modelo', 'cor', 'placa'])}\n\n"
-        f"TIPOS DE OCORRÊNCIA (id | nome):\n{_fmt(tipos, ['nome'])}\n\n"
-        f"MATERIAIS (id | nome | grupo):\n{_fmt(mats, ['nome', 'grupo'])}\n\n"
-        f"SITUAÇÕES DO VEÍCULO (id | nome):\n{_fmt(sits, ['nome'])}\n\n"
-        "CÓDIGO PENAL (art | crime | detalhes):\n"
-        + "\n".join(f"{a['art']} | {a['crime']} | {a['detalhes']}" for a in PENAL_CODE)
+        f"VIATURAS (id | prefixo | guarnicao_id | tipo):\n{_fmt(_relevant_docs(viat, req.relato, ['prefixo', 'modelo', 'placa'], 60), ['prefixo', 'guarnicao_id', 'tipo'])}\n\n"
+        f"POLICIAIS (id | patente | nome | id_rp | guarnicao_id):\n{_fmt(_relevant_docs(pols, req.relato, ['patente', 'nome', 'id_rp'], 60), ['patente', 'nome', 'id_rp', 'guarnicao_id'])}\n\n"
+        f"SUSPEITOS (id | nome | rg):\n{_fmt(_relevant_docs(susp, req.relato, ['nome', 'rg'], 60), ['nome', 'rg'])}\n\n"
+        f"VEÍCULOS (id | suspeito_id | modelo | cor | placa):\n{_fmt(_relevant_docs(veics, req.relato, ['modelo', 'cor', 'placa'], 60), ['suspeito_id', 'modelo', 'cor', 'placa'])}\n\n"
+        f"TIPOS DE OCORRÊNCIA (id | nome):\n{_fmt(_relevant_docs(tipos, req.relato, ['nome'], 60), ['nome'])}\n\n"
+        f"MATERIAIS (id | nome | grupo):\n{_fmt(_relevant_docs(mats, req.relato, ['nome', 'grupo'], 60), ['nome', 'grupo'])}\n\n"
+        f"SITUAÇÕES DO VEÍCULO (id | nome):\n{_fmt(_relevant_docs(sits, req.relato, ['nome'], 40), ['nome'])}\n\n"
+        "CÓDIGO PENAL (art | crime):\n"
+        + "\n".join(f"{a['art']} | {a['crime']}" for a in PENAL_CODE)
         + "\n\nDESFECHOS:\n" + "\n".join(DESFECHOS)
     )
     system = (
@@ -270,9 +334,12 @@ async def preencher_bo(req: PreencherRequest):
         "específico da lista (ex.: 'Glock 18c' em vez de 'Pistolas'). Em 'tipo', SEMPRE escolha o id do TIPO DE "
         "OCORRÊNCIA da lista que melhor corresponda ao fato principal (só crie um novo se nenhum servir). Nos "
         "policiais, 'nome' é só o nome de guerra SEM a patente (ex.: patente 'Sgt PM', nome 'Rocha'). "
+        "Regras especiais de seleção: DEJEM PM pode usar policiais de qualquer guarnição PM, mas suas viaturas "
+        "devem pertencer exclusivamente à guarnição 49º BPM/M; DECAP pode usar policiais de qualquer guarnição PC; "
+        "RONDA CIDADÃ pode usar policiais de qualquer guarnição GCM. Nas demais guarnições, use policiais da própria guarnição. "
         "Responda SOMENTE com um JSON válido neste formato:\n" + SCHEMA_PREENCHER + "\n\n" + REGRAS_HISTORICO
     )
-    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}"))
+    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}", json_mode=True, max_output_tokens=4096))
 
     criados: list[str] = []
     out = PreencherResponse()
@@ -280,15 +347,24 @@ async def preencher_bo(req: PreencherRequest):
     out.guarnicao_id = data.get("guarnicao_id") if data.get("guarnicao_id") in gids else ""
 
     v = data.get("viatura") or {}
+    selected_guarn = next((g for g in guarn if g["id"] == out.guarnicao_id), {})
+    is_dejem_pm = selected_guarn.get("corporacao") == "PM" and "DEJEM" in selected_guarn.get("nome", "").upper()
+    viatura_guarnicao_id = out.guarnicao_id
+    if is_dejem_pm:
+        guarn_49 = next((g for g in guarn if g.get("corporacao") == "PM" and re.search(r"49º?\s*BPM/M", g.get("nome", ""), re.I)), None)
+        viatura_guarnicao_id = guarn_49["id"] if guarn_49 else ""
+        selected_vtr = next((x for x in viat if x.get("id") == v.get("id") or (v.get("prefixo") and x.get("prefixo", "").lower() == str(v.get("prefixo")).lower())), None)
+        if selected_vtr and selected_vtr.get("guarnicao_id") != viatura_guarnicao_id:
+            v = {}  # impede a IA de selecionar viatura de outra guarnição no DEJEM PM
     out.viatura_id = await _ensure(
         "viaturas", v, Viatura,
-        {"prefixo": v.get("prefixo", ""), "guarnicao_id": out.guarnicao_id,
+        {"prefixo": v.get("prefixo", ""), "guarnicao_id": viatura_guarnicao_id,
          "tipo": "moto" if v.get("tipo") == "moto" else "carro"},
-        "prefixo", "Viatura", criados,
+        "prefixo", "Viatura", criados, user=user,
     )
     t = data.get("tipo") or {}
     out.tipo_id = await _ensure("tipos_ocorrencia", t, TipoOcorrencia, {"nome": t.get("nome", "")}, "nome",
-                                "Tipo de ocorrência", criados)
+                                "Tipo de ocorrência", criados, user=user)
     out.local = str(data.get("local") or "")
 
     equipe = data.get("equipe") or {}
@@ -297,13 +373,13 @@ async def preencher_bo(req: PreencherRequest):
         pat, nome = str(p.get("patente") or "").strip(), str(p.get("nome") or "").strip()
         if pat and nome.lower().startswith(pat.lower() + " "):
             p["nome"] = nome[len(pat):].strip()  # evita "Sgt Sgt Rocha"
-        pid = await _ensure("policiais", p, Policial, {"nome": p.get("nome", ""), "patente": p.get("patente", "")},
-                            "nome", "Policial", criados)
+        pid = await _ensure("policiais", p, Policial, {"nome": p.get("nome", ""), "patente": p.get("patente", ""), "guarnicao_id": (p.get("guarnicao_id") or out.guarnicao_id)},
+                            "nome", "Policial", criados, user=user)
         setattr(out, k, pid)
 
     for e in data.get("envolvidos") or []:
         sid = await _ensure("suspeitos", e, Suspeito, {"nome": e.get("nome", ""), "rg": e.get("rg", "")},
-                            "nome", "Suspeito", criados)
+                            "nome", "Suspeito", criados, user=user)
         if sid and sid not in out.suspeito_ids:
             out.suspeito_ids.append(sid)
 
@@ -316,18 +392,18 @@ async def preencher_bo(req: PreencherRequest):
         "veiculos", ve, Veiculo,
         {"modelo": ve.get("modelo", ""), "cor": ve.get("cor", ""), "placa": ve.get("placa", ""),
          "suspeito_id": out.suspeito_ids[0] if out.suspeito_ids else ""},
-        "modelo", "Veículo", criados,
+        "modelo", "Veículo", criados, user=user,
     )
     sv = data.get("veiculo_situacao") or {}
     if isinstance(sv, str):
         sv = {"nome": sv}
     out.veiculo_situacao_id = (
-        await _ensure("situacoes_veiculo", sv, Situacao, {"nome": sv.get("nome", "")}, "nome", "Situação", criados)
+        await _ensure("situacoes_veiculo", sv, Situacao, {"nome": sv.get("nome", "")}, "nome", "Situação", criados, user=user)
         if out.veiculo_id else ""
     )
 
     for m in data.get("materiais") or []:
-        mid = await _ensure("materiais", m, Material, {"nome": m.get("nome", "")}, "nome", "Material", criados)
+        mid = await _ensure("materiais", m, Material, {"nome": m.get("nome", "")}, "nome", "Material", criados, user=user)
         if mid:
             out.materiais.append(MaterialQtd(material_id=mid, qtd=str(m.get("qtd") or "")))
 

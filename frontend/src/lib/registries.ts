@@ -70,8 +70,10 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
       { key: "nome", label: "Nome de guerra", placeholder: "Silva", required: true },
       { key: "patente", label: "Patente", placeholder: "Sd PM" },
       { key: "id_rp", label: "ID", placeholder: "1234" },
+      { key: "guarnicao_id", label: "Guarnição", ref: "guarnicoes" },
     ],
     label: (p) => `${p.patente ? `${p.patente} ` : ""}${p.nome}${p.id_rp ? ` | ID ${p.id_rp}` : ""}`,
+    groupBy: { key: "guarnicao_id", reg: "guarnicoes", noneLabel: "Sem guarnição" },
   },
   suspeitos: {
     key: "suspeitos",

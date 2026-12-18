@@ -5,6 +5,7 @@ import BoBuilder from "@/pages/BoBuilder";
 import Cadastros from "@/pages/Cadastros";
 import Login from "@/pages/Login";
 import Usuarios from "@/pages/Usuarios";
+import Logs from "@/pages/Logs";
 
 // One <Route> per page in src/pages; BrowserRouter already wraps this in main.tsx.
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
           <Route path="/" element={<BoBuilder />} />
           <Route path="/cadastros" element={<Cadastros />} />
           <Route path="/usuarios" element={<Usuarios />} />
+          <Route path="/logs" element={<Logs />} />
           <Route path="*" element={<BoBuilder />} />
         </Route>
       </Routes>

@@ -55,7 +55,7 @@ export default function AppShell() {
   const links = [
     { to: "/", label: "Gerar B.O", testid: "nav-bo-link" },
     { to: "/cadastros", label: "Cadastros", testid: "nav-cadastros-link" },
-    ...(me.data.role === "admin" ? [{ to: "/usuarios", label: "Usuários", testid: "nav-usuarios-link" }] : []),
+    ...(me.data.role === "admin" ? [{ to: "/usuarios", label: "Usuários", testid: "nav-usuarios-link" }, { to: "/logs", label: "Logs", testid: "nav-logs-link" }] : []),
   ];
 
   return (

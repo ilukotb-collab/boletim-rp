@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Pencil, Trash2 } from "lucide-react";
@@ -14,6 +14,8 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
   const { key, singular, fields } = config;
   const [edit, setEdit] = useState<{ id: string; values: Record<string, string> } | null>(null);
   const list = useRegistry(key);
+  const rows = (list.data ?? []).slice();
+  if (key === "guarnicoes") rows.sort((a, b) => a.corporacao.localeCompare(b.corporacao) || a.nome.localeCompare(b.nome));
 
   const del = useMutation({
     mutationFn: (id: string) => apiDelete(`/${key}/${id}`),
@@ -51,8 +53,12 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
             {(list.isError || (list.data && list.data.length === 0)) && (
               <TableRow><TableCell colSpan={fields.length + 1} className="text-slate-500" data-testid={`${key}-empty`}>Nenhum registro ainda.</TableCell></TableRow>
             )}
-            {!list.isError && (list.data ?? []).map((it) => (
-              <TableRow key={it.id} data-testid={`${key}-row-${it.id}`}>
+            {!list.isError && rows.map((it, index) => (
+              <Fragment key={it.id}>
+              {key === "guarnicoes" && (index === 0 || rows[index - 1].corporacao !== it.corporacao) && (
+                <TableRow className="bg-slate-950/80"><TableCell colSpan={fields.length + 1} className="text-amber-400 font-bold uppercase tracking-wider text-xs">{it.corporacao === "PM" ? "Polícia Militar (PM)" : it.corporacao === "PC" ? "Polícia Civil (PC)" : "Guarda Civil Municipal (GCM)"}</TableCell></TableRow>
+              )}
+              <TableRow data-testid={`${key}-row-${it.id}`}>
                 {fields.map((f) => (
                   <TableCell key={f.key}>
                     {f.ref ? (
@@ -80,6 +86,7 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
                   </Button>
                 </TableCell>
               </TableRow>
+              </Fragment>
             ))}
           </TableBody>
         </Table>
