@@ -69,7 +69,7 @@ const EQUIPE = [
 ] as const;
 
 const ALL_REGS = Object.keys(REGISTRIES) as RegKey[];
-const RELATO_INICIAL = `Guarnição: [nome da guarnição]\nViatura/Prefixo: [prefixo]\nEncarregado(a): [patente e nome]\nEquipe: [R2 e auxiliares]\nTipo de ocorrência: [natureza]\nLocal dos fatos: [local]\nEnvolvido(s): [nome e RG/ID]\nVeículo do suspeito: [modelo, cor e placa ou não informado]\nMaterial apreendido: [itens e quantidades]\nO que aconteceu: [descreva os fatos em ordem cronológica]\nDesfecho: [capturado, conduzido, evadiu-se etc.]`;
+const RELATO_INICIAL = `Guarnição COE, Viatura Modelo Hilux 94003, encarregado(a) Sub-Tenente Rita Nascimento e R2 Cabo Bela Vasconcelos. Denuncia de furto qualificado na Av. 23 de Maio próximo a Praça da Sé, ouve flagrante, Suspeito Fugiu em um Uno cor Preta placa ABC1234, Durante longo acompanhamento, capotou e fugiu a pé, os suspeitos Luna Devil RG 149 e Barbie Vasconcelos RG 209 foram capturados e algemados. Apreendemos 2 lockpicks e 1 pistola Glock 18c.`;
 
 export default function BoBuilder() {
   const qc = useQueryClient();

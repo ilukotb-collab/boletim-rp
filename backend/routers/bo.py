@@ -159,34 +159,36 @@ async def _llm(system: str, text: str, *, json_mode: bool = False, max_output_to
 
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
     client = genai.Client(api_key=api_key).aio
+    # Gemini 3.x responde mais rápido com esforço de raciocínio LOW para tarefas
+    # estruturadas e repetitivas como preencher B.O. e redigir histórico.
     config = types.GenerateContentConfig(
         system_instruction=system,
-        temperature=0.1,
         max_output_tokens=max_output_tokens,
         response_mime_type="application/json" if json_mode else "text/plain",
+        thinking_config=types.ThinkingConfig(thinking_level="LOW"),
     )
-    timeout_seconds = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "90"))
-    retries = max(0, min(int(os.environ.get("GEMINI_RETRIES", "1")), 2))
+    # Sem timeout artificial no backend: a resposta pode concluir mesmo quando
+    # o modelo demora mais que o limite antigo de 150 segundos.
+    retries = max(0, min(int(os.environ.get("GEMINI_RETRIES", "1")), 1))
     try:
         for attempt in range(retries + 1):
             try:
-                response = await asyncio.wait_for(
-                    client.models.generate_content(model=model, contents=text, config=config),
-                    timeout=timeout_seconds,
+                response = await client.models.generate_content(
+                    model=model,
+                    contents=text,
+                    config=config,
                 )
                 result = (response.text or "").strip()
                 if not result:
-                    raise HTTPException(502, "O Gemini retornou uma resposta vazia. Tente novamente.")
+                    raise HTTPException(502, "A IA retornou uma resposta vazia. Tente novamente.")
                 return result
-            except asyncio.TimeoutError as exc:
-                raise HTTPException(504, f"A IA excedeu o limite de {int(timeout_seconds)} segundos. Tente novamente; se persistir, verifique o modelo e os limites da API.") from exc
             except HTTPException:
                 raise
             except Exception as exc:
                 message = str(exc).lower()
                 transient = any(token in message for token in ("429", "500", "502", "503", "504", "resource_exhausted", "unavailable", "temporarily"))
-                if transient and attempt < retries:
-                    await asyncio.sleep(1.2 * (attempt + 1))
+                if transient and attempt < retries and "429" not in message and "resource_exhausted" not in message:
+                    await asyncio.sleep(0.6)
                     continue
                 import logging
                 logging.exception("Falha ao consultar a API do Gemini")
@@ -218,7 +220,7 @@ async def gerar_historico(req: HistoricoRequest):
         f"Artigos enquadrados: {', '.join(req.artigos) or 'nenhum informado'}\n"
         f"Relato livre do policial: {req.fatos_livres or '—'}"
     )
-    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico.", max_output_tokens=1200)
+    text = await _llm(SYSTEM_HISTORICO, f"FATOS:\n{fatos}\n\nRedija o histórico.", max_output_tokens=650)
     return HistoricoResponse(historico=text)
 
 
@@ -304,17 +306,16 @@ def _fmt(docs: list[dict], fields: list[str]) -> str:
 
 @router.post("/bo/preencher", response_model=PreencherResponse)
 async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_user)):
-    proj = {"_id": 0}
     guarn, viat, pols, susp, veics, tipos, mats, grupos_docs, sits = await asyncio.gather(
-        db.guarnicoes.find({}, proj).to_list(500),
-        db.viaturas.find({}, proj).to_list(1000),
-        db.policiais.find({}, proj).to_list(1000),
-        db.suspeitos.find({}, proj).to_list(2000),
-        db.veiculos.find({}, proj).to_list(2000),
-        db.tipos_ocorrencia.find({}, proj).to_list(1000),
-        db.materiais.find({}, proj).to_list(1000),
-        db.material_grupos.find({}, proj).to_list(500),
-        db.situacoes_veiculo.find({}, proj).to_list(200),
+        db.guarnicoes.find({}, {"_id": 0, "id": 1, "nome": 1, "corporacao": 1}).to_list(500),
+        db.viaturas.find({}, {"_id": 0, "id": 1, "prefixo": 1, "modelo": 1, "placa": 1, "guarnicao_id": 1, "tipo": 1}).to_list(1000),
+        db.policiais.find({}, {"_id": 0, "id": 1, "patente": 1, "nome": 1, "id_rp": 1, "guarnicao_id": 1}).to_list(1000),
+        db.suspeitos.find({}, {"_id": 0, "id": 1, "nome": 1, "rg": 1}).to_list(2000),
+        db.veiculos.find({}, {"_id": 0, "id": 1, "suspeito_id": 1, "modelo": 1, "cor": 1, "placa": 1}).to_list(2000),
+        db.tipos_ocorrencia.find({}, {"_id": 0, "id": 1, "nome": 1}).to_list(1000),
+        db.materiais.find({}, {"_id": 0, "id": 1, "nome": 1, "grupo_id": 1}).to_list(1000),
+        db.material_grupos.find({}, {"_id": 0, "id": 1, "nome": 1}).to_list(500),
+        db.situacoes_veiculo.find({}, {"_id": 0, "id": 1, "nome": 1}).to_list(200),
     )
     grupos = {g["id"]: g["nome"] for g in grupos_docs}
     for m in mats:
@@ -322,12 +323,12 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
 
     contexto = (
         f"GUARNIÇÕES (id | nome | corporação):\n{_fmt(guarn, ['nome', 'corporacao'])}\n\n"
-        f"VIATURAS (id | prefixo | guarnicao_id | tipo):\n{_fmt(_relevant_docs(viat, req.relato, ['prefixo', 'modelo', 'placa'], 60), ['prefixo', 'guarnicao_id', 'tipo'])}\n\n"
-        f"POLICIAIS (id | patente | nome | id_rp | guarnicao_id):\n{_fmt(_relevant_docs(pols, req.relato, ['patente', 'nome', 'id_rp'], 60), ['patente', 'nome', 'id_rp', 'guarnicao_id'])}\n\n"
-        f"SUSPEITOS (id | nome | rg):\n{_fmt(_relevant_docs(susp, req.relato, ['nome', 'rg'], 60), ['nome', 'rg'])}\n\n"
-        f"VEÍCULOS (id | suspeito_id | modelo | cor | placa):\n{_fmt(_relevant_docs(veics, req.relato, ['modelo', 'cor', 'placa'], 60), ['suspeito_id', 'modelo', 'cor', 'placa'])}\n\n"
-        f"TIPOS DE OCORRÊNCIA (id | nome):\n{_fmt(_relevant_docs(tipos, req.relato, ['nome'], 60), ['nome'])}\n\n"
-        f"MATERIAIS (id | nome | grupo):\n{_fmt(_relevant_docs(mats, req.relato, ['nome', 'grupo'], 60), ['nome', 'grupo'])}\n\n"
+        f"VIATURAS (id | prefixo | guarnicao_id | tipo):\n{_fmt(_relevant_docs(viat, req.relato, ['prefixo', 'modelo', 'placa'], 35), ['prefixo', 'guarnicao_id', 'tipo'])}\n\n"
+        f"POLICIAIS (id | patente | nome | id_rp | guarnicao_id):\n{_fmt(_relevant_docs(pols, req.relato, ['patente', 'nome', 'id_rp'], 35), ['patente', 'nome', 'id_rp', 'guarnicao_id'])}\n\n"
+        f"SUSPEITOS (id | nome | rg):\n{_fmt(_relevant_docs(susp, req.relato, ['nome', 'rg'], 35), ['nome', 'rg'])}\n\n"
+        f"VEÍCULOS (id | suspeito_id | modelo | cor | placa):\n{_fmt(_relevant_docs(veics, req.relato, ['modelo', 'cor', 'placa'], 35), ['suspeito_id', 'modelo', 'cor', 'placa'])}\n\n"
+        f"TIPOS DE OCORRÊNCIA (id | nome):\n{_fmt(_relevant_docs(tipos, req.relato, ['nome'], 35), ['nome'])}\n\n"
+        f"MATERIAIS (id | nome | grupo):\n{_fmt(_relevant_docs(mats, req.relato, ['nome', 'grupo'], 35), ['nome', 'grupo'])}\n\n"
         f"SITUAÇÕES DO VEÍCULO (id | nome):\n{_fmt(_relevant_docs(sits, req.relato, ['nome'], 40), ['nome'])}\n\n"
         "CÓDIGO PENAL (art | crime):\n"
         + "\n".join(f"{a['art']} | {a['crime']}" for a in PENAL_CODE)
@@ -350,7 +351,7 @@ async def preencher_bo(req: PreencherRequest, user: dict = Depends(get_current_u
         "RONDA CIDADÃ pode usar policiais de qualquer guarnição GCM. Nas demais guarnições, use policiais da própria guarnição. "
         "Responda SOMENTE com um JSON válido neste formato:\n" + SCHEMA_PREENCHER + "\n\n" + REGRAS_HISTORICO
     )
-    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}", json_mode=True, max_output_tokens=4096))
+    data = _parse_json(await _llm(system, f"CADASTROS:\n{contexto}\n\nRELATO DO POLICIAL:\n{req.relato}", json_mode=True, max_output_tokens=1800))
 
     criados: list[str] = []
     out = PreencherResponse()
