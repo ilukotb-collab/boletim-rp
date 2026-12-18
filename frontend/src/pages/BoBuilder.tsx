@@ -69,6 +69,7 @@ const EQUIPE = [
 ] as const;
 
 const ALL_REGS = Object.keys(REGISTRIES) as RegKey[];
+const RELATO_INICIAL = `Guarnição: [nome da guarnição]\nViatura/Prefixo: [prefixo]\nEncarregado(a): [patente e nome]\nEquipe: [R2 e auxiliares]\nTipo de ocorrência: [natureza]\nLocal dos fatos: [local]\nEnvolvido(s): [nome e RG/ID]\nVeículo do suspeito: [modelo, cor e placa ou não informado]\nMaterial apreendido: [itens e quantidades]\nO que aconteceu: [descreva os fatos em ordem cronológica]\nDesfecho: [capturado, conduzido, evadiu-se etc.]`;
 
 export default function BoBuilder() {
   const qc = useQueryClient();
@@ -78,7 +79,7 @@ export default function BoBuilder() {
   const [tipoVeiculo, setTipoVeiculo] = useState("");
   const [desfecho, setDesfecho] = useState(DESFECHOS[0]);
   const [fatosLivres, setFatosLivres] = useState("");
-  const [relato, setRelato] = useState("");
+  const [relato, setRelato] = useState(RELATO_INICIAL);
   const [formato, setFormato] = useState<BoFormato>("discord");
 
   const agora = useQuery({ queryKey: ["agora"], queryFn: () => apiGet<Agora>("/agora") });
@@ -220,7 +221,7 @@ export default function BoBuilder() {
     setArtSel([]);
     setFatosLivres("");
     setTipoVeiculo("");
-    setRelato("");
+    setRelato(RELATO_INICIAL);
     setFlags(DEFAULT_FLAGS);
     setDesfecho(DESFECHOS[0]);
     qc.invalidateQueries({ queryKey: ["agora"] });
@@ -249,6 +250,7 @@ export default function BoBuilder() {
             value={relato}
             onChange={(e) => setRelato(e.target.value)}
           />
+          <div className="flex flex-wrap gap-2">
           <Button
             data-testid="ia-preencher-button"
             onClick={() => preencher.mutate()}
@@ -258,14 +260,18 @@ export default function BoBuilder() {
             <Sparkles className="size-4" />
             {preencher.isPending ? "Preenchendo B.O…" : "Preencher B.O com IA"}
           </Button>
-          <p className="text-xs text-slate-500">Suspeitos, veículos, materiais, policiais e tipos não cadastrados serão cadastrados automaticamente.</p>
+          <Button type="button" variant="outline" onClick={() => setRelato("")} disabled={preencher.isPending}>
+            <Eraser className="size-4" /> Limpar Preenchimento
+          </Button>
+          </div>
+          <p className="text-xs text-slate-500">Edite o roteiro acima com os dados da ocorrência. Suspeitos, veículos, materiais, policiais e tipos não cadastrados serão cadastrados automaticamente.</p>
         </section>
 
         <Section n="01" title="Guarnição & Equipe">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Guarnição">
               <RegistrySelect
-                reg="guarnicoes" testid="bo-guarnicao-select" value={form.guarnicaoId}
+                reg="guarnicoes" searchable testid="bo-guarnicao-select" value={form.guarnicaoId}
                 onChange={(id) => setForm((f) => ({
                   ...f, guarnicaoId: id, viaturaId: "",
                   encarregado: "", r2: "", aux3: "", aux4: "", aux5: "",
@@ -419,6 +425,11 @@ export default function BoBuilder() {
             <Textarea data-testid="bo-historico-input" rows={9} className="font-mono text-sm" placeholder="Clique em “Gerar histórico com IA” ou escreva aqui." value={form.historico} onChange={(e) => set("historico", e.target.value)} />
           </Field>
         </Section>
+        <div className="flex justify-end border-t border-slate-800 pt-4">
+          <Button type="button" variant="destructive" onClick={limpar} data-testid="bo-limpar-tudo-button">
+            <Eraser className="size-4" /> Limpar Tudo
+          </Button>
+        </div>
       </div>
 
       <aside className="lg:col-span-5 lg:sticky lg:top-20 space-y-3">

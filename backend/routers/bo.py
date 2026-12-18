@@ -165,23 +165,34 @@ async def _llm(system: str, text: str, *, json_mode: bool = False, max_output_to
         max_output_tokens=max_output_tokens,
         response_mime_type="application/json" if json_mode else "text/plain",
     )
+    timeout_seconds = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "90"))
+    retries = max(0, min(int(os.environ.get("GEMINI_RETRIES", "1")), 2))
     try:
-        response = await asyncio.wait_for(
-            client.models.generate_content(model=model, contents=text, config=config),
-            timeout=float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "45")),
-        )
-        result = (response.text or "").strip()
-        if not result:
-            raise HTTPException(502, "O Gemini retornou uma resposta vazia")
-        return result
-    except asyncio.TimeoutError as exc:
-        raise HTTPException(504, "A IA demorou mais que o esperado. Tente novamente.") from exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        import logging
-        logging.exception("Falha ao consultar a API do Gemini")
-        raise HTTPException(502, "Falha ao consultar a IA. Verifique a chave, o modelo e os limites da conta.") from exc
+        for attempt in range(retries + 1):
+            try:
+                response = await asyncio.wait_for(
+                    client.models.generate_content(model=model, contents=text, config=config),
+                    timeout=timeout_seconds,
+                )
+                result = (response.text or "").strip()
+                if not result:
+                    raise HTTPException(502, "O Gemini retornou uma resposta vazia. Tente novamente.")
+                return result
+            except asyncio.TimeoutError as exc:
+                raise HTTPException(504, f"A IA excedeu o limite de {int(timeout_seconds)} segundos. Tente novamente; se persistir, verifique o modelo e os limites da API.") from exc
+            except HTTPException:
+                raise
+            except Exception as exc:
+                message = str(exc).lower()
+                transient = any(token in message for token in ("429", "500", "502", "503", "504", "resource_exhausted", "unavailable", "temporarily"))
+                if transient and attempt < retries:
+                    await asyncio.sleep(1.2 * (attempt + 1))
+                    continue
+                import logging
+                logging.exception("Falha ao consultar a API do Gemini")
+                if "429" in message or "resource_exhausted" in message:
+                    raise HTTPException(429, "Limite de requisições da IA atingido. Aguarde um pouco e tente novamente.") from exc
+                raise HTTPException(502, "Falha ao consultar a IA. Verifique GEMINI_API_KEY, GEMINI_MODEL e os limites da conta.") from exc
     finally:
         await client.aclose()
 

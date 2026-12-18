@@ -95,7 +95,7 @@ export function RegistryForm({
 
 /* ---------- Select de cadastro + botão "+" para cadastrar na hora ---------- */
 export function RegistrySelect({
-  reg, value, onChange, filter, defaults, allowNone, placeholder = "Selecione", testid, noAdd,
+  reg, value, onChange, filter, defaults, allowNone, placeholder = "Selecione", testid, noAdd, searchable = false,
 }: {
   reg: RegKey;
   value: string;
@@ -106,13 +106,18 @@ export function RegistrySelect({
   placeholder?: string;
   testid: string;
   noAdd?: boolean;
+  searchable?: boolean;
 }) {
   const config = REGISTRIES[reg];
   const list = useRegistry(reg);
   const groupList = useRegistry(config.groupBy?.reg ?? reg);
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const all = list.data ?? [];
-  const items = (filter ? all.filter(filter) : all).slice();
+  const normalizedSearch = search.trim().toLocaleLowerCase("pt-BR");
+  const items = (filter ? all.filter(filter) : all)
+    .filter((it) => !searchable || !normalizedSearch || config.label(it).toLocaleLowerCase("pt-BR").includes(normalizedSearch))
+    .slice();
   if (reg === "tipos-ocorrencia") items.sort((a, b) => a.nome.localeCompare(b.nome));
   const sections = (its: Item[]) => {
     const gb = config.groupBy;
@@ -138,6 +143,19 @@ export function RegistrySelect({
           </SelectValue>
         </SelectTrigger>
         <SelectContent className="max-h-80">
+          {searchable && (
+            <div className="sticky top-0 z-10 bg-slate-950 p-2" onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+              <Input
+                autoFocus
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                placeholder="Buscar guarnição..."
+                aria-label="Buscar guarnição"
+                className="h-8"
+              />
+            </div>
+          )}
           {(allowNone || !value) && <SelectItem value={NONE}>— {placeholder} —</SelectItem>}
           {sections(items).map((sec) => (
             <SelectGroup key={sec.title || "_"}>
