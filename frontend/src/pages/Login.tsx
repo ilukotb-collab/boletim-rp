@@ -25,7 +25,10 @@ export default function Login() {
 
   const login = useMutation({
     mutationFn: () => apiPost<Usuario>("/auth/login", { username, password } satisfies LoginRequest),
-    onSuccess: () => { beginSession(); nav("/", { replace: true }); },
+    onSuccess: (user) => {
+      beginSession(user);
+      nav("/", { replace: true });
+    },
   });
   const request = useMutation({
     mutationFn: () => apiPost<{ ok: boolean; message: string }>("/auth/solicitar-cadastro", {
