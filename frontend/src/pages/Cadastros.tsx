@@ -1,16 +1,55 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Pencil, Trash2 } from "lucide-react";
+import { Boxes, CarFront, Pencil, Shield, Trash2 } from "lucide-react";
 import { apiDelete, apiGet, apiPut } from "@/lib/api";
-import { REGISTRIES, useRegistry, type Item, type RegistryConfig } from "@/lib/registries";
+import { REGISTRIES, useRegistry, type Item, type RegistryConfig, type RegKey } from "@/lib/registries";
 import { useActiveCity } from "@/lib/city";
 import type { CodigoPenalGrupo } from "@/lib/types";
 import { RefLabel, RegistryForm, RegistrySelect } from "@/components/registry";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+type CadastroTabKey = RegKey | "organizar";
+
+const REGISTRY_GROUPS = [
+  {
+    key: "equipes-pessoas",
+    title: "Equipes e pessoas",
+    description: "Guarnições, viaturas, efetivo, suspeitos e organização.",
+    icon: Shield,
+    items: [
+      { key: "guarnicoes", title: "Guarnições" },
+      { key: "viaturas", title: "Viaturas" },
+      { key: "policiais", title: "Policiais" },
+      { key: "suspeitos", title: "Suspeitos" },
+      { key: "organizar", title: "Organizar policiais" },
+    ],
+  },
+  {
+    key: "veiculos-ocorrencias",
+    title: "Veículos e ocorrências",
+    description: "Veículos, situações e tipos de ocorrência.",
+    icon: CarFront,
+    items: [
+      { key: "veiculos", title: "Veículos" },
+      { key: "situacoes-veiculo", title: "Situações do veículo" },
+      { key: "tipos-ocorrencia", title: "Tipos de ocorrência" },
+    ],
+  },
+  {
+    key: "recursos-estrutura",
+    title: "Recursos e estrutura",
+    description: "Materiais, grupos de materiais e hierarquia funcional.",
+    icon: Boxes,
+    items: [
+      { key: "materiais", title: "Materiais" },
+      { key: "material-grupos", title: "Grupos de materiais" },
+      { key: "hierarquia-policiais", title: "Patentes, classes e cargos" },
+    ],
+  },
+] as const;
 
 function RegistryPanel({ config }: { config: RegistryConfig }) {
   const qc = useQueryClient();
@@ -210,6 +249,7 @@ function PoliceOrganizer() {
 
 export default function Cadastros() {
   const { activeCityId, setActiveCity } = useActiveCity();
+  const [activeTab, setActiveTab] = useState<CadastroTabKey>("guarnicoes");
   const groups = useQuery({ queryKey: ["codigo-penal-grupos"], queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos") });
   const cities = groups.data ?? [];
   const selectedCityId = cities.some((city) => city.id === activeCityId)
@@ -220,13 +260,17 @@ export default function Cadastros() {
     if (selectedCityId && selectedCityId !== activeCityId) setActiveCity(selectedCityId);
   }, [selectedCityId, activeCityId, setActiveCity]);
 
+  const activeGroup = REGISTRY_GROUPS.find((group) => group.items.some((item) => item.key === activeTab)) ?? REGISTRY_GROUPS[0];
+  const activeRegistry = activeTab === "organizar" ? null : REGISTRIES[activeTab];
+  const activeScope = activeTab === "organizar" ? "city" : activeRegistry?.scope;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
           <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
-          <p className="text-slate-400 mt-2">Cadastros compartilhados entre todas as cidades e cadastros exclusivos da cidade selecionada.</p>
+          <p className="text-slate-400 mt-2">Escolha uma categoria e depois o cadastro que deseja administrar.</p>
         </div>
         <div className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
           <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Cidade ativa</label>
@@ -238,29 +282,86 @@ export default function Cadastros() {
               {cities.map((city) => <SelectItem key={city.id} value={city.id}>{city.nome}</SelectItem>)}
             </SelectContent>
           </Select>
-          <p className="text-[11px] text-slate-500">A troca altera Viaturas, Policiais, Suspeitos, Veículos e Organizar. Os demais cadastros são compartilhados.</p>
+          <p className="text-[11px] text-slate-500">Cadastros exclusivos acompanham esta cidade. Os compartilhados são iguais em todas.</p>
         </div>
       </div>
+
       {groups.isError && <p className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-sm text-red-300">Não foi possível carregar as cidades. Verifique a conexão e tente novamente.</p>}
       {!groups.isLoading && cities.length === 0 && <p className="rounded-lg border border-amber-500/30 bg-amber-950/10 p-3 text-sm text-amber-200">Nenhuma cidade cadastrada. Crie um grupo na aba Settings → Código Penal antes de adicionar cadastros por cidade.</p>}
-      <Tabs defaultValue="guarnicoes">
-        <TabsList className="flex-wrap h-auto">
-          {Object.values(REGISTRIES).map((c) => (
-            <TabsTrigger key={c.key} value={c.key} data-testid={`tab-${c.key}`}>
-              {c.title}<span className="ml-1 text-[9px] opacity-60">{c.scope === "city" ? "POR CIDADE" : "TODAS AS CIDADES"}</span>
-            </TabsTrigger>
-          ))}
-          <TabsTrigger value="organizar" data-testid="tab-organizar">Organizar <span className="ml-1 text-[9px] opacity-60">POR CIDADE</span></TabsTrigger>
-        </TabsList>
-        {Object.values(REGISTRIES).map((c) => (
-          <TabsContent key={c.key} value={c.key} className="pt-4">
-            <RegistryPanel config={c} />
-          </TabsContent>
-        ))}
-        <TabsContent value="organizar" className="pt-4">
-          <PoliceOrganizer />
-        </TabsContent>
-      </Tabs>
+
+      <section className="space-y-3" aria-label="Categorias de cadastros">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Categorias</h2>
+          <span className="text-xs text-slate-500">{REGISTRY_GROUPS.length} grupos</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {REGISTRY_GROUPS.map((group) => {
+            const Icon = group.icon;
+            const selected = activeGroup.key === group.key;
+            return (
+              <button
+                key={group.key}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setActiveTab(group.items[0].key)}
+                className={`min-w-0 rounded-xl border p-3 text-left transition-all ${selected ? "border-amber-400/60 bg-amber-500/10 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.12)]" : "border-slate-800 bg-slate-900/55 hover:border-slate-600 hover:bg-slate-900"}`}
+                data-testid={`cadastro-group-${group.key}`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${selected ? "bg-amber-400/15 text-amber-300" : "bg-slate-800 text-slate-400"}`}>
+                    <Icon className="size-[18px]" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-sm font-semibold ${selected ? "text-amber-200" : "text-slate-200"}`}>{group.title}</span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500">{group.items.length} {group.items.length === 1 ? "cadastro" : "cadastros"}</span>
+                  </span>
+                </div>
+                <span className="mt-2.5 hidden text-xs leading-relaxed text-slate-500 sm:block">{group.description}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/35" aria-label="Cadastros da categoria selecionada">
+        <div className="border-b border-slate-800 px-3 pt-3 sm:px-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-heading text-base font-bold text-slate-100">{activeGroup.title}</h2>
+              <p className="text-xs text-slate-500">{activeGroup.description}</p>
+            </div>
+            {activeScope && (
+              <span className={`w-fit rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${activeScope === "city" ? "border-sky-500/25 bg-sky-500/10 text-sky-300" : "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"}`}>
+                {activeScope === "city" ? "Exclusivo da cidade" : "Compartilhado entre cidades"}
+              </span>
+            )}
+          </div>
+          <nav className="mt-3 flex gap-1.5 overflow-x-auto pb-3" role="tablist" aria-label="Selecionar cadastro">
+            {activeGroup.items.map((item) => {
+              const selected = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  id={`cadastro-tab-${item.key}`}
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls="cadastro-panel"
+                  onClick={() => setActiveTab(item.key)}
+                  className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${selected ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-transparent text-slate-400 hover:border-slate-700 hover:bg-slate-800/70 hover:text-slate-200"}`}
+                  data-testid={`tab-${item.key}`}
+                >
+                  {item.title}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div id="cadastro-panel" role="tabpanel" aria-labelledby={`cadastro-tab-${activeTab}`} className="p-3 sm:p-4" data-testid="cadastro-panel">
+          {activeTab === "organizar" ? <PoliceOrganizer /> : activeRegistry ? <RegistryPanel config={activeRegistry} /> : null}
+        </div>
+      </section>
     </div>
   );
 }
