@@ -215,19 +215,58 @@ async def close_ai_client() -> None:
     _GENAI_CLIENTS.clear()
 
 
+def _normalize_gemini_model(value: str | None) -> str | None:
+    """Normaliza IDs e rejeita placeholders que podem ser colados no Render."""
+    model = str(value or "").strip().strip('"\'')
+    if model.startswith("models/"):
+        model = model[len("models/"):]
+    if not model:
+        return None
+    if model.casefold() in {
+        "gemini_model", "$gemini_model", "${gemini_model}", "model",
+        "model_name", "your_model", "your_model_id", "<gemini_model>", "<model>",
+    } or any(char in model for char in ("$", "{", "}")):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", model):
+        return None
+    return model
+
+
 def _gemini_model_candidates() -> list[str]:
-    """Modelo principal seguido de alternativas para falhas de capacidade/latência."""
-    primary = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen").strip()
-    fallback_raw = os.environ.get(
-        "GEMINI_FALLBACK_MODELS",
-        "gemini-4-hydrogen,gemini-3.5-flash-lite",
-    )
-    candidates: list[str] = []
-    for model in [primary, *fallback_raw.split(",")]:
-        model = model.strip()
+    """Modelo principal + fallbacks; nunca envia placeholders como IDs de modelo."""
+    defaults = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]
+    configured_primary_raw = os.environ.get("GEMINI_MODEL", "")
+    configured_primary = _normalize_gemini_model(configured_primary_raw)
+    if configured_primary is None and configured_primary_raw.strip():
+        logger.warning(
+            "GEMINI_MODEL contém placeholder/valor inválido (%r); usando padrão %s",
+            configured_primary_raw, defaults[0],
+        )
+
+    candidates: list[str] = [configured_primary or defaults[0]]
+    fallback_raw = os.environ.get("GEMINI_FALLBACK_MODELS", "")
+    for raw_model in fallback_raw.split(","):
+        model = _normalize_gemini_model(raw_model)
         if model and model not in candidates:
             candidates.append(model)
-    return candidates or ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+        elif raw_model.strip() and model is None:
+            logger.warning("Ignorando fallback Gemini inválido: %r", raw_model.strip())
+
+    # Acrescenta os defaults para manter o failover mesmo quando a configuração
+    # do Render está incompleta, contém placeholders ou lista modelos repetidos.
+    for model in defaults:
+        if model not in candidates:
+            candidates.append(model)
+    return candidates
+
+
+def _is_gemini_model_name_error(exc: Exception) -> bool:
+    message = str(exc).casefold()
+    return any(token in message for token in (
+        "unexpected model name format", "model name", "model not found",
+        "unknown model", "invalid model", "model is not found",
+        "not supported for generatecontent",
+    ))
 
 
 def _gemini_status_code(exc: Exception) -> int | None:
@@ -306,9 +345,10 @@ async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
             status = _gemini_status_code(exc)
             last_error = exc
             last_status = status
-            # 404 também pode indicar que o modelo foi retirado/indisponível para
-            # o projeto. 429/5xx e erros de transporte recebem failover igualmente.
-            retryable = status in {404, 408, 429, 500, 502, 503, 504} or status is None
+            # Erro 400 de nome de modelo também pode ser recuperado usando fallback.
+            # Outros 400 (payload inválido) continuam sendo erros não recuperáveis.
+            model_name_error = status == 400 and _is_gemini_model_name_error(exc)
+            retryable = model_name_error or status in {404, 408, 429, 500, 502, 503, 504} or status is None
             if not retryable:
                 logger.exception("Erro não recuperável ao consultar Gemini (modelo %s)", model)
                 if status in {401, 403}:
@@ -321,9 +361,10 @@ async def _llm(system: str, text: str, *, json_mode: bool = False) -> str:
                     "Falha ao consultar a IA. Verifique a configuração do Gemini e tente novamente.",
                 ) from exc
             logger.warning(
-                "Gemini indisponível (modelo %s, HTTP %s); tentando próximo modelo: %s",
+                "Gemini falhou (modelo %s, HTTP %s%s); tentando próximo modelo: %s",
                 model,
                 status or "erro de conexão",
+                ", ID de modelo inválido" if model_name_error else "",
                 str(exc)[:300],
             )
 
