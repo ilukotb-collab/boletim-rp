@@ -97,7 +97,7 @@ export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
         : "")
     : "• ";
   const envolvidos = (r.envolvidos.length ? r.envolvidos : [{ nome: "", id: "" }])
-    .map((e) => `${b("Nome:", e.nome)}\n${b("ID:", e.id)}`)
+    .map((e) => `${b("Nome:", e.nome)}\n${b("RG:", e.id)}`)
     .join("\n\n");
   const titulo = [r.sigla, r.guarnicao.toUpperCase(), r.prefixo.toUpperCase()].filter(Boolean).join(" ");
   const unidade = [r.guarnicao, r.prefixo ? `${r.prefixo}${r.moto ? " (Moto)" : ""}` : ""].filter(Boolean).join(" / ");

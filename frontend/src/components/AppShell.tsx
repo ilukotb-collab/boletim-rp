@@ -13,6 +13,7 @@ import {
 import { apiPost } from "@/lib/api";
 import { errorMessage, useMe, type SenhaChange } from "@/lib/auth";
 import { endSession } from "@/lib/session";
+import Login from "@/pages/Login";
 import { cn } from "@/lib/utils";
 
 function SenhaDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -47,7 +48,11 @@ export default function AppShell() {
   const me = useMe();
   const [senhaOpen, setSenhaOpen] = useState(false);
 
-  if (me.isError) return <Navigate to="/login" replace />;
+  // After sign-out the requested landing URL is /. Show the login screen there,
+  // avoiding a hard navigation to a Vercel path that may not have a physical file.
+  if (me.isError) {
+    return window.location.pathname === "/" ? <Login /> : <Navigate to="/" replace />;
+  }
   if (me.isLoading || !me.data) {
     return <div className="min-h-screen grid place-items-center text-slate-500 text-sm" data-testid="auth-loading">Verificando acesso…</div>;
   }
@@ -107,7 +112,7 @@ export default function AppShell() {
                 <DropdownMenuItem onClick={() => setSenhaOpen(true)} data-testid="user-menu-senha">
                   <KeyRound className="size-4" /> Alterar senha
                 </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onClick={() => void endSession("/login")} data-testid="user-menu-logout">
+                <DropdownMenuItem variant="destructive" onClick={() => void endSession("/")} data-testid="user-menu-logout">
                   <LogOut className="size-4" /> Sair
                 </DropdownMenuItem>
               </DropdownMenuContent>

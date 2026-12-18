@@ -206,7 +206,7 @@ export default function Cadastros() {
       <div>
         <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
         <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
-        <p className="text-slate-400 mt-2">Cadastre guarnições, viaturas (carro ou moto), policiais, suspeitos e seus veículos, tipos de ocorrência e materiais.</p>
+        <p className="text-slate-400 mt-2">Cadastre guarnições, viaturas, policiais, suspeitos, veículos, materiais e as patentes, classes e cargos de cada corporação.</p>
       </div>
       <Tabs defaultValue="guarnicoes">
         <TabsList className="flex-wrap h-auto">

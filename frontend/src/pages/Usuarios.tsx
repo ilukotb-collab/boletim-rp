@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, Pencil, Trash2, UserPlus, X } from "lucide-react";
+import { Check, KeyRound, Pencil, Trash2, UserPlus, X } from "lucide-react";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
-import { errorMessage, useMe, type Usuario, type UsuarioCreate, type UsuarioUpdate } from "@/lib/auth";
+import { errorMessage, useMe, type CadastroSolicitacao, type Usuario, type UsuarioCreate, type UsuarioUpdate } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +30,25 @@ export default function Usuarios() {
   const [editId, setEditId] = useState<string | null>(null);
   const isAdmin = me.data?.role === "admin";
   const list = useQuery({ queryKey: ["usuarios"], queryFn: () => apiGet<Usuario[]>("/usuarios"), enabled: isAdmin });
+  const pending = useQuery({ queryKey: ["solicitacoes-cadastro"], queryFn: () => apiGet<CadastroSolicitacao[]>("/solicitacoes-cadastro"), enabled: isAdmin });
+
+  const approve = useMutation({
+    mutationFn: (id: string) => apiPost<Usuario>(`/solicitacoes-cadastro/${id}/aprovar`),
+    onSuccess: (u) => {
+      qc.invalidateQueries({ queryKey: ["usuarios"] });
+      qc.invalidateQueries({ queryKey: ["solicitacoes-cadastro"] });
+      toast.success(`Cadastro de ${u.username} aprovado`);
+    },
+    onError: (e) => toast.error(errorMessage(e, "Não foi possível aprovar o cadastro.")),
+  });
+  const reject = useMutation({
+    mutationFn: (id: string) => apiDelete(`/solicitacoes-cadastro/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["solicitacoes-cadastro"] });
+      toast.success("Solicitação rejeitada");
+    },
+    onError: (e) => toast.error(errorMessage(e, "Não foi possível rejeitar a solicitação.")),
+  });
 
   const reset = () => { setF(EMPTY); setEditId(null); };
   const save = useMutation({
@@ -59,8 +78,54 @@ export default function Usuarios() {
       <div>
         <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Administração</p>
         <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Usuários</h1>
-        <p className="text-slate-400 mt-2">Crie logins e senhas para distribuir aos policiais. Só quem tem usuário consegue acessar o site.</p>
+        <p className="text-slate-400 mt-2">Crie usuários diretamente ou aprove solicitações de cadastro. Somente contas aprovadas conseguem acessar o conteúdo.</p>
       </div>
+      <section className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 md:p-5 space-y-3" data-testid="solicitacoes-cadastro-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-heading font-bold uppercase tracking-tight text-lg">Solicitações de cadastro</h2>
+            <p className="text-sm text-slate-400">Aprove os pedidos para liberar o acesso ao sistema. Contas aprovadas recebem perfil Policial.</p>
+          </div>
+          <Badge className="bg-amber-500/20 text-amber-300">{pending.data?.length ?? 0} pendente(s)</Badge>
+        </div>
+        {pending.isLoading ? (
+          <p className="text-sm text-slate-500">Carregando solicitações…</p>
+        ) : pending.isError ? (
+          <p className="text-sm text-red-400">Não foi possível carregar as solicitações.</p>
+        ) : (pending.data ?? []).length === 0 ? (
+          <p className="text-sm text-slate-500">Nenhuma solicitação aguardando aprovação.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table data-testid="solicitacoes-cadastro-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="uppercase text-xs tracking-wider">Nome</TableHead>
+                  <TableHead className="uppercase text-xs tracking-wider">Login desejado</TableHead>
+                  <TableHead className="uppercase text-xs tracking-wider">Solicitado em</TableHead>
+                  <TableHead className="w-36" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(pending.data ?? []).map((r) => (
+                  <TableRow key={r.id} data-testid={`solicitacao-row-${r.username}`}>
+                    <TableCell>{r.nome}</TableCell>
+                    <TableCell className="font-mono">{r.username}</TableCell>
+                    <TableCell className="text-slate-400 text-xs">{r.created_at ? new Date(r.created_at).toLocaleString("pt-BR") : "—"}</TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <Button size="sm" onClick={() => approve.mutate(r.id)} disabled={approve.isPending || reject.isPending} data-testid={`solicitacao-aprovar-${r.username}`}>
+                        <Check className="size-4" /> Aprovar
+                      </Button>
+                      <Button size="icon-sm" variant="ghost" aria-label="Rejeitar solicitação" className="text-red-400 hover:text-red-300" onClick={() => { if (window.confirm(`Rejeitar a solicitação de ${r.username}?`)) reject.mutate(r.id); }} disabled={approve.isPending || reject.isPending} data-testid={`solicitacao-rejeitar-${r.username}`}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
           className="lg:col-span-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4"

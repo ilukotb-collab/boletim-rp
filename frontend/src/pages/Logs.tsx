@@ -25,6 +25,8 @@ const EVENT_LABELS: Record<string, string> = {
   cadastro_criado: "Cadastro criado",
   cadastro_atualizado: "Cadastro atualizado",
   cadastro_excluido: "Cadastro excluído",
+  cadastro_aprovado: "Solicitação de cadastro aprovada",
+  cadastro_rejeitado: "Solicitação de cadastro rejeitada",
   bo_gerado: "B.O gerado",
 };
 
@@ -32,6 +34,9 @@ const ENTITY_LABELS: Record<string, string> = {
   guarnicoes: "Guarnições",
   viaturas: "Viaturas",
   policiais: "Policiais",
+  hierarquia_policiais: "Patentes, classes e cargos",
+  users: "Usuários",
+  registration_requests: "Solicitações de cadastro",
   suspeitos: "Suspeitos",
   veiculos: "Veículos",
   tipos_ocorrencia: "Tipos de ocorrência",

@@ -17,7 +17,7 @@ from lib.auth import get_current_user, require_admin
 from lib.db import db
 from lib.penal_code import PENAL_CODE
 from models.bo import (
-    Agora, Artigo, Flags, Guarnicao, GuarnicaoIn, HistoricoRequest, HistoricoResponse,
+    Agora, Artigo, Flags, Guarnicao, GuarnicaoIn, HierarquiaPolicial, HierarquiaPolicialIn, HistoricoRequest, HistoricoResponse,
     Material, MaterialGrupo, MaterialGrupoIn, MaterialIn, MaterialQtd, Situacao, SituacaoIn, Policial, PolicialIn, PreencherRequest, PreencherResponse,
     BoLogRequest, Suspeito, SuspeitoIn, TipoOcorrencia, TipoOcorrenciaIn, Veiculo, VeiculoIn, Viatura, ViaturaIn,
 )
@@ -118,6 +118,7 @@ def register_crud(path: str, collection: str, In: type[BaseModel], Out: type[Bas
 register_crud("guarnicoes", "guarnicoes", GuarnicaoIn, Guarnicao)
 register_crud("viaturas", "viaturas", ViaturaIn, Viatura)
 register_crud("policiais", "policiais", PolicialIn, Policial)
+register_crud("hierarquia-policiais", "hierarquia_policiais", HierarquiaPolicialIn, HierarquiaPolicial)
 register_crud("suspeitos", "suspeitos", SuspeitoIn, Suspeito)
 register_crud("veiculos", "veiculos", VeiculoIn, Veiculo)
 register_crud("tipos-ocorrencia", "tipos_ocorrencia", TipoOcorrenciaIn, TipoOcorrencia)

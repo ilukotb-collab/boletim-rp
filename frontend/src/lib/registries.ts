@@ -3,7 +3,7 @@ import { apiGet } from "@/lib/api";
 
 export type RegKey =
   | "guarnicoes" | "viaturas" | "policiais" | "suspeitos" | "veiculos" | "situacoes-veiculo"
-  | "tipos-ocorrencia" | "materiais" | "material-grupos";
+  | "tipos-ocorrencia" | "materiais" | "material-grupos" | "hierarquia-policiais";
 
 export type Item = Record<string, string> & { id: string };
 
@@ -14,6 +14,7 @@ export interface FieldDef {
   required?: boolean;
   options?: { value: string; label: string }[]; // select estático
   ref?: RegKey; // select de outro cadastro
+  hierarchy?: boolean; // seleção de patente/classe/cargo por corporação
   default?: string;
 }
 
@@ -68,9 +69,9 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
     singular: "policial",
     fields: [
       { key: "nome", label: "Nome de guerra", placeholder: "Silva", required: true },
-      { key: "patente", label: "Patente", placeholder: "Sd PM" },
-      { key: "id_rp", label: "ID", placeholder: "1234" },
       { key: "guarnicao_id", label: "Guarnição", ref: "guarnicoes" },
+      { key: "patente", label: "Patente / classe / cargo", hierarchy: true },
+      { key: "id_rp", label: "ID / RG funcional", placeholder: "1234" },
     ],
     label: (p) => `${p.patente ? `${p.patente} ` : ""}${p.nome}${p.id_rp ? ` | ID ${p.id_rp}` : ""}`,
   },
@@ -127,6 +128,29 @@ export const REGISTRIES: Record<RegKey, RegistryConfig> = {
     singular: "grupo de material",
     fields: [{ key: "nome", label: "Nome do grupo", placeholder: "Pistolas", required: true }],
     label: (g) => g.nome,
+  },
+  "hierarquia-policiais": {
+    key: "hierarquia-policiais",
+    title: "Patentes, classes e cargos",
+    singular: "classificação",
+    fields: [
+      { key: "nome", label: "Nome", placeholder: "Ex.: Inspetor Regional", required: true },
+      { key: "corporacao", label: "Corporação", options: CORPORACOES, default: "PM" },
+      {
+        key: "grupo", label: "Grupo", default: "Praças",
+        options: [
+          { value: "Oficiais", label: "Oficiais" },
+          { value: "Praças especiais", label: "Praças especiais" },
+          { value: "Praças", label: "Praças" },
+          { value: "Classes", label: "Classes" },
+          { value: "Cargos", label: "Cargos" },
+          { value: "Classes e comando", label: "Classes e comando" },
+          { value: "Outros", label: "Outros" },
+        ],
+      },
+      { key: "ordem", label: "Ordem de exibição", placeholder: "1", default: "1" },
+    ],
+    label: (h) => `${h.corporacao} · ${h.grupo} · ${h.nome}`,
   },
 };
 

@@ -54,6 +54,17 @@ class Policial(PolicialIn):
     id: str = Field(default_factory=_id)
 
 
+class HierarquiaPolicialIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=100)
+    corporacao: Literal["PM", "PC", "GCM"]
+    grupo: str = "Hierarquia"
+    ordem: int = 0
+
+
+class HierarquiaPolicial(HierarquiaPolicialIn):
+    id: str = Field(default_factory=_id)
+
+
 class SuspeitoIn(BaseModel):
     nome: str = Field(min_length=1)
     rg: str = ""

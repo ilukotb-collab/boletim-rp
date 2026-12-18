@@ -18,6 +18,75 @@ const blank = (c: RegistryConfig, initial?: Record<string, string>) => ({
   ...initial,
 });
 
+function HierarchySelect({ value, onChange, guarnicaoId, testid }: {
+  value: string;
+  onChange: (value: string) => void;
+  guarnicaoId: string;
+  testid: string;
+}) {
+  const hierarchy = useRegistry("hierarquia-policiais");
+  const guarnicoes = useRegistry("guarnicoes");
+  const corp = (guarnicoes.data ?? []).find((g) => g.id === guarnicaoId)?.corporacao;
+  const items = (hierarchy.data ?? [])
+    .filter((item) => !corp || item.corporacao === corp)
+    .sort((a, b) => Number(a.ordem ?? 0) - Number(b.ordem ?? 0) || a.nome.localeCompare(b.nome));
+  const groups = [...new Set(items.map((item) => `${item.corporacao}|${item.grupo || "Outros"}`))];
+  const manual = "__manual_hierarchy__";
+  const none = "__none_hierarchy__";
+  const [isManual, setIsManual] = useState(false);
+  const selectedExists = items.some((item) => item.nome === value);
+  const selectedValue = isManual ? manual : value && !selectedExists ? value : (value || none);
+
+  return (
+    <div className="space-y-2">
+      <Select
+        value={selectedValue}
+        onValueChange={(next: string) => {
+          if (next === manual) { setIsManual(true); onChange(""); return; }
+          setIsManual(false);
+          onChange(next === none ? "" : next);
+        }}
+      >
+        <SelectTrigger className="w-full" data-testid={testid}>
+          <SelectValue>
+            {(v) => v === none ? "Selecione uma classificação" : v === manual ? "Digitar outra classificação" : String(v)}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent className="max-h-80">
+          <SelectItem value={none}>— Sem classificação —</SelectItem>
+          {groups.map((groupKey) => {
+            const [groupCorp, groupName] = groupKey.split("|");
+            return (
+              <SelectGroup key={groupKey}>
+                <SelectLabel className="text-amber-400 uppercase tracking-wider text-[10px]">
+                  {groupCorp === "PM" ? "Polícia Militar" : groupCorp === "PC" ? "Polícia Civil" : "GCM"} · {groupName}
+                </SelectLabel>
+                {items.filter((item) => item.corporacao === groupCorp && (item.grupo || "Outros") === groupName).map((item) => (
+                  <SelectItem key={item.id} value={item.nome}>{item.nome}</SelectItem>
+                ))}
+              </SelectGroup>
+            );
+          })}
+          {value && !selectedExists && <SelectItem value={value}>Atual: {value}</SelectItem>}
+          <SelectItem value={manual}>+ Digitar outra classificação</SelectItem>
+        </SelectContent>
+      </Select>
+      {value && !selectedExists && (
+        <p className="text-[11px] text-amber-300">Classificação atual não está na lista. Você pode mantê-la ou escolher outra.</p>
+      )}
+      {isManual && (
+        <Input
+          data-testid={`${testid}-custom-input`}
+          placeholder="Digite a patente, classe ou cargo"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoFocus
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- Formulário de cadastro (usado em /cadastros e no "+" rápido) ---------- */
 export function RegistryForm({
   config, initial, editId, onSaved, onCancel, compact,
@@ -60,6 +129,8 @@ export function RegistryForm({
           </Label>
           {f.ref ? (
             <RegistrySelect reg={f.ref} value={values[f.key] ?? ""} onChange={(v) => set(f.key, v)} allowNone testid={`${p}-${f.key}-select`} noAdd={compact} />
+          ) : f.hierarchy ? (
+            <HierarchySelect value={values[f.key] ?? ""} onChange={(v) => set(f.key, v)} guarnicaoId={values.guarnicao_id ?? ""} testid={`${p}-${f.key}-select`} />
           ) : f.options ? (
             <Select value={values[f.key] || f.options[0].value} onValueChange={(v: string) => set(f.key, v)}>
               <SelectTrigger className="w-full" data-testid={`${p}-${f.key}-select`}>

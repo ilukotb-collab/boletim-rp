@@ -2,7 +2,7 @@
 
 from lib.db import db
 from lib.penal_code import PENAL_CODE
-from models.bo import Guarnicao, Material, MaterialGrupo, Situacao, TipoOcorrencia
+from models.bo import Guarnicao, HierarquiaPolicial, Material, MaterialGrupo, Situacao, TipoOcorrencia
 
 GUARNICOES = {
     "PM": [
@@ -25,6 +25,30 @@ ITENS_UNICOS = ["Colete Balistico", "Dinheiro Sujo", "Arma Branca", "Explosivos 
 
 SITUACOES = ["Apreendido", "Não Apreendido", "Não Localizado"]
 
+HIERARQUIA_POLICIAIS = [
+    *(('PM', 'Oficiais', n, i) for i, n in enumerate([
+        "Coronel PM", "Tenente-Coronel PM", "Major PM", "Capitão PM", "1º Tenente PM", "2º Tenente PM",
+    ], 1)),
+    *(('PM', 'Praças especiais', n, i) for i, n in enumerate([
+        "Aspirante a Oficial", "Cadete", "Aluno-Oficial",
+    ], 1)),
+    *(('PM', 'Praças', n, i) for i, n in enumerate([
+        "Subtenente", "1º Sargento", "2º Sargento", "3º Sargento", "Cabo", "Soldado",
+    ], 1)),
+    *(('PC', 'Classes', n, i) for i, n in enumerate([
+        "3ª Classe", "2ª Classe", "1ª Classe", "Classe Especial",
+    ], 1)),
+    *(('PC', 'Cargos', n, i) for i, n in enumerate([
+        "Delegado de Polícia", "Investigador de Polícia", "Escrivão de Polícia", "Médico Legista",
+        "Perito Criminal", "Papiloscopista",
+    ], 1)),
+    *(('GCM', 'Classes e comando', n, i) for i, n in enumerate([
+        "Inspetor Superintendente", "Inspetor de Agrupamento", "Inspetor Regional", "Inspetor",
+        "Subinspetor", "Classe Distinta", "Guarda Civil Metropolitano 1ª Classe",
+        "Guarda Civil Metropolitano 2ª Classe", "Guarda Civil Metropolitano 3ª Classe",
+    ], 1)),
+]
+
 
 async def seed_defaults() -> None:
     if await db.guarnicoes.count_documents({}) == 0:
@@ -40,6 +64,16 @@ async def seed_defaults() -> None:
         await db.tipos_ocorrencia.insert_many([TipoOcorrencia(nome=n).model_dump() for n in nomes])
     if await db.situacoes_veiculo.count_documents({}) == 0:
         await db.situacoes_veiculo.insert_many([Situacao(nome=n).model_dump() for n in SITUACOES])
+    # Hierarquia por corporação: permite customização sem reintroduzir itens apagados.
+    if not await db.app_meta.find_one({"key": "hierarquia_policiais_v1"}):
+        if await db.hierarquia_policiais.count_documents({}) == 0:
+            docs = [
+                HierarquiaPolicial(corporacao=corp, grupo=grupo, nome=nome, ordem=ordem).model_dump()
+                for corp, grupo, nome, ordem in HIERARQUIA_POLICIAIS
+            ]
+            if docs:
+                await db.hierarquia_policiais.insert_many(docs)
+        await db.app_meta.insert_one({"key": "hierarquia_policiais_v1"})
     # marcador: só semeia os grupos uma vez (se o usuário apagar todos, não voltam)
     if not await db.app_meta.find_one({"key": "materiais_v2"}):
         for gnome, itens in MATERIAL_GRUPOS.items():

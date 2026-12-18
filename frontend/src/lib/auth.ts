@@ -11,6 +11,7 @@ export interface Usuario {
 }
 
 export interface LoginRequest { username: string; password: string }
+export interface CadastroSolicitacao { id: string; username: string; nome: string; created_at: string }
 export interface UsuarioCreate { username: string; password: string; nome: string; role: "admin" | "policial" }
 export interface UsuarioUpdate { nome: string; role: "admin" | "policial"; ativo: boolean; password: string }
 export interface SenhaChange { atual: string; nova: string }
