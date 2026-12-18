@@ -143,17 +143,7 @@ function CodigoPenalSettings() {
           </div>
           <span className="rounded-md border border-blue-500/30 bg-blue-950/30 px-2 py-1 text-xs text-blue-200">{group?.artigos.length ?? 0} artigo(s)</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
-          <Field label="Cidade / grupo ativo">
-            <select
-              value={activeGroupId}
-              onChange={(e) => setActiveCity(e.target.value)}
-              className="h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100"
-              disabled={groups.isLoading}
-            >
-              {(groups.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
-            </select>
-          </Field>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <Field label="Nome do grupo selecionado">
             <Input value={groupName} onChange={(e) => setGroupName(e.target.value)} disabled={!group} />
           </Field>

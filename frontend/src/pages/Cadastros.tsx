@@ -9,7 +9,6 @@ import type { CodigoPenalGrupo } from "@/lib/types";
 import { RefLabel, RegistryForm, RegistrySelect } from "@/components/registry";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type CadastroTabKey = RegKey | "organizar";
 
@@ -248,17 +247,9 @@ function PoliceOrganizer() {
 }
 
 export default function Cadastros() {
-  const { activeCityId, setActiveCity } = useActiveCity();
   const [activeTab, setActiveTab] = useState<CadastroTabKey>("guarnicoes");
   const groups = useQuery({ queryKey: ["codigo-penal-grupos"], queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos") });
   const cities = groups.data ?? [];
-  const selectedCityId = cities.some((city) => city.id === activeCityId)
-    ? activeCityId
-    : cities.find((city) => city.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? cities[0]?.id ?? "";
-
-  useEffect(() => {
-    if (selectedCityId && selectedCityId !== activeCityId) setActiveCity(selectedCityId);
-  }, [selectedCityId, activeCityId, setActiveCity]);
 
   const activeGroup = REGISTRY_GROUPS.find((group) => group.items.some((item) => item.key === activeTab)) ?? REGISTRY_GROUPS[0];
   const activeRegistry = activeTab === "organizar" ? null : REGISTRIES[activeTab];
@@ -266,24 +257,10 @@ export default function Cadastros() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
-          <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
-          <p className="text-slate-400 mt-2">Escolha uma categoria e depois o cadastro que deseja administrar.</p>
-        </div>
-        <div className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Cidade ativa</label>
-          <Select value={selectedCityId} onValueChange={setActiveCity} disabled={groups.isLoading || cities.length === 0}>
-            <SelectTrigger className="w-full" data-testid="cadastros-city-select">
-              <SelectValue>{(value) => cities.find((city) => city.id === value)?.nome ?? "Selecione uma cidade"}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {cities.map((city) => <SelectItem key={city.id} value={city.id}>{city.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <p className="text-[11px] text-slate-500">Cadastros exclusivos acompanham esta cidade. Os compartilhados são iguais em todas.</p>
-        </div>
+      <div>
+        <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
+        <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
+        <p className="text-slate-400 mt-2">Escolha uma categoria e depois o cadastro que deseja administrar. A cidade ativa é selecionada no cabeçalho.</p>
       </div>
 
       {groups.isError && <p className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-sm text-red-300">Não foi possível carregar as cidades. Verifique a conexão e tente novamente.</p>}

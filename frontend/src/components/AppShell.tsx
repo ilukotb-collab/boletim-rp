@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { Navigate, NavLink, Outlet } from "react-router-dom";
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, LogOut, Settings as SettingsIcon, Shield, UserCircle } from "lucide-react";
+import { KeyRound, LogOut, MapPin, Settings as SettingsIcon, Shield, UserCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,11 +10,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { apiPost } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
 import { errorMessage, useMe, type SenhaChange } from "@/lib/auth";
 import { endSession } from "@/lib/session";
 import Login from "@/pages/Login";
 import { cn } from "@/lib/utils";
+import { useActiveCity } from "@/lib/city";
+import type { CodigoPenalGrupo } from "@/lib/types";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 function SenhaDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [atual, setAtual] = useState("");
@@ -46,7 +49,29 @@ function SenhaDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
 
 export default function AppShell() {
   const me = useMe();
+  const location = useLocation();
   const [senhaOpen, setSenhaOpen] = useState(false);
+  const { activeCityId, setActiveCity } = useActiveCity();
+  const cityGroups = useQuery({
+    queryKey: ["codigo-penal-grupos"],
+    queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos"),
+    enabled: Boolean(me.data),
+  });
+  const cities = cityGroups.data ?? [];
+  const selectedCityId = cities.some((city) => city.id === activeCityId)
+    ? activeCityId
+    : cities.find((city) => city.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? cities[0]?.id ?? "";
+
+  // Keep one global city selection for B.O., Cadastros and Settings.
+  useEffect(() => {
+    if (selectedCityId && selectedCityId !== activeCityId) setActiveCity(selectedCityId);
+  }, [selectedCityId, activeCityId, setActiveCity]);
+
+  const handleCityChange = (nextCityId: string) => {
+    if (!nextCityId || nextCityId === selectedCityId) return;
+    if (location.pathname === "/" && !window.confirm("Trocar a cidade ativa? Os policiais, viatura, suspeitos e veículo já selecionados neste B.O serão limpos para evitar misturar cadastros de cidades diferentes.")) return;
+    setActiveCity(nextCityId);
+  };
 
   // After sign-out the requested landing URL is /. Show the login screen there,
   // avoiding a hard navigation to a Vercel path that may not have a physical file.
@@ -78,26 +103,38 @@ export default function AppShell() {
               <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400">PM · PC · GCM</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <nav className="flex gap-1">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <nav className="flex shrink-0 gap-0.5 sm:gap-1">
               {links.map((l) => (
                 <NavLink
                   key={l.to}
                   to={l.to}
                   end
                   data-testid={l.testid}
+                  aria-label={l.label}
                   className={({ isActive }) =>
                     cn(
-                      "px-3 py-2 rounded-md text-xs sm:text-sm font-semibold uppercase tracking-wider transition-colors duration-150",
+                      "px-2 py-2 rounded-md text-[10px] sm:px-3 sm:text-xs md:text-sm font-semibold uppercase tracking-wider transition-colors duration-150",
                       isActive ? "bg-blue-600/20 text-blue-300 ring-1 ring-blue-500/40" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60",
                     )
                   }
                 >
                   {l.to === "/settings" && <SettingsIcon className="mr-1 inline size-4" />}
-                  {l.label}
+                  <span className={l.to === "/settings" ? "hidden sm:inline" : ""}>{l.label}</span>
                 </NavLink>
               ))}
             </nav>
+            <div className="w-[92px] shrink-0 sm:w-[155px] md:w-[175px]" data-testid="global-city-selector">
+              <Select value={selectedCityId} onValueChange={handleCityChange} disabled={cityGroups.isLoading || cities.length === 0}>
+                <SelectTrigger className="h-9 w-full border-slate-700 bg-slate-900/80 px-2 text-[10px] sm:px-3 sm:text-xs" data-testid="global-city-select" aria-label="Selecionar cidade ativa">
+                  <MapPin className="size-3.5 shrink-0 text-amber-400" />
+                  <SelectValue className="min-w-0 truncate">{(value) => cities.find((city) => city.id === value)?.nome ?? (cityGroups.isLoading ? "Carregando" : "Sem cidade")}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {cities.map((city) => <SelectItem key={city.id} value={city.id}>{city.nome}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="sm" data-testid="user-menu-button" />}>
                 <UserCircle className="size-5" /> <span className="hidden md:inline">{me.data.nome || me.data.username}</span>

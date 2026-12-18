@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
@@ -90,10 +90,29 @@ export default function BoBuilder() {
   const activePenalGroupId = penalGroups.data?.some((g) => g.id === storedPenalGroup)
     ? storedPenalGroup
     : penalGroups.data?.find((g) => g.nome.toLocaleLowerCase("pt-BR") === "pirituba")?.id ?? penalGroups.data?.[0]?.id ?? "";
-  const activePenalGroup = penalGroups.data?.find((g) => g.id === activePenalGroupId);
   useEffect(() => {
     if (activePenalGroupId && activePenalGroupId !== storedPenalGroup) setActiveCity(activePenalGroupId);
   }, [activePenalGroupId, storedPenalGroup, setActiveCity]);
+
+  const previousCityId = useRef("");
+  useEffect(() => {
+    const previous = previousCityId.current;
+    if (previous && activePenalGroupId && previous !== activePenalGroupId) {
+      setArtSel([]);
+      setForm((current) => ({
+        ...current,
+        viaturaId: "",
+        encarregado: "",
+        r2: "",
+        aux3: "",
+        aux4: "",
+        aux5: "",
+        envolvidos: [""],
+        veiculoId: "",
+      }));
+    }
+    if (activePenalGroupId) previousCityId.current = activePenalGroupId;
+  }, [activePenalGroupId]);
   const codigo = useQuery({
     queryKey: ["codigo-penal", activePenalGroupId],
     queryFn: () => apiGet<Artigo[]>(`/codigo-penal?grupo_id=${encodeURIComponent(activePenalGroupId)}`),
@@ -271,38 +290,7 @@ export default function BoBuilder() {
           <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">PM · PC · GCM</p>
           <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">BO Polícia</h1>
           <p className="text-slate-400 mt-2 max-w-xl">Digite o relato e deixe a IA preencher tudo — ou preencha manualmente. O B.O é montado ao vivo ao lado.</p>
-          <div className="mt-4 max-w-sm rounded-lg border border-slate-800 bg-slate-900/60 p-3">
-            <label htmlFor="bo-penal-group" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Cidade / Código penal ativo</label>
-            <select
-              id="bo-penal-group"
-              data-testid="bo-penal-group-select"
-              value={activePenalGroupId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                if (nextId === activePenalGroupId) return;
-                const confirmed = window.confirm("Trocar a cidade? Viatura, policiais, suspeitos e veículo selecionados neste B.O serão limpos para evitar misturar cadastros de cidades diferentes.");
-                if (!confirmed) return;
-                setActiveCity(nextId);
-                setArtSel([]);
-                setForm((current) => ({
-                  ...current,
-                  viaturaId: "",
-                  encarregado: "",
-                  r2: "",
-                  aux3: "",
-                  aux4: "",
-                  aux5: "",
-                  envolvidos: [""],
-                  veiculoId: "",
-                }));
-              }}
-              className="h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-blue-500"
-              disabled={penalGroups.isLoading || !(penalGroups.data?.length)}
-            >
-              {(penalGroups.data ?? []).map((group) => <option key={group.id} value={group.id}>{group.nome}</option>)}
-            </select>
-            <p className="mt-1.5 text-[11px] text-slate-500">A IA usa apenas os artigos de {activePenalGroup?.nome ?? "cidade selecionada"}.</p>
-          </div>
+
         </div>
 
         <section className="rounded-xl border border-blue-500/40 bg-gradient-to-br from-blue-950/60 to-slate-900/60 p-5 space-y-3 animate-rise">
