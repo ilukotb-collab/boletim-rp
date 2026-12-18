@@ -127,7 +127,7 @@ class HistoricoRequest(Flags):
     envolvidos: str = ""
     desfecho: str = ""
     materiais: str = ""
-    artigos: list[str] = []
+    artigos: list[str] = Field(default_factory=list)
     fatos_livres: str = ""
 
 
@@ -154,13 +154,13 @@ class PreencherResponse(BaseModel):
     aux3: str = ""
     aux4: str = ""
     aux5: str = ""
-    suspeito_ids: list[str] = []
+    suspeito_ids: list[str] = Field(default_factory=list)
     veiculo_id: str = ""
     veiculo_situacao_id: str = ""
-    materiais: list[MaterialQtd] = []
-    artigos: list[str] = []
+    materiais: list[MaterialQtd] = Field(default_factory=list)
+    artigos: list[str] = Field(default_factory=list)
     flags: Flags = Flags()
     tipo_veiculo: str = ""
     desfecho: str = ""
     historico: str = ""
-    criados: list[str] = []
+    criados: list[str] = Field(default_factory=list)

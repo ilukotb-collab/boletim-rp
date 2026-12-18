@@ -6,7 +6,7 @@ from models.bo import Guarnicao, Material, MaterialGrupo, Situacao, TipoOcorrenc
 
 GUARNICOES = {
     "PM": [
-        "CMTG", "CPC", "CPChq", "DPM", "DEJEM PM", "49º BPM/M", "CIA de Força Tática", "1º BPChq — ROTA",
+        "CMTG", "CPC", "CPChq", "DPM", "49º BPM/M", "DEJEM PM", "CIA de Força Tática", "1º BPChq — ROTA",
         "2º BPChq — Anchieta", "3º BPChq — Humaitá", "4º BPChq — COE", "CAEP", "BAEP", "CAvPM", "4º BPRv",
     ],
     "PC": ["DECAP", "DEIC", "DHPP", "DENARC", "DIPOL", "GER", "GOE", "GARRA", "CERCO", "SAT"],
@@ -27,12 +27,17 @@ SITUACOES = ["Apreendido", "Não Apreendido", "Não Localizado"]
 
 
 async def seed_defaults() -> None:
-    if await db.guarnicoes.count_documents({}) == 0:
-        await db.guarnicoes.insert_many(
-            [Guarnicao(nome=n, corporacao=c).model_dump() for c, nomes in GUARNICOES.items() for n in nomes]
-        )
-    elif not await db.guarnicoes.find_one({"nome": {"$regex": "^DEJEM PM$", "$options": "i"}, "corporacao": "PM"}):
-        await db.guarnicoes.insert_one(Guarnicao(nome="DEJEM PM", corporacao="PM").model_dump())
+    existing_units = {
+        (d.get("corporacao"), d.get("nome"))
+        for d in await db.guarnicoes.find({}, {"_id": 0, "corporacao": 1, "nome": 1}).to_list(2000)
+    }
+    missing_units = [
+        Guarnicao(nome=n, corporacao=c).model_dump()
+        for c, nomes in GUARNICOES.items() for n in nomes
+        if (c, n) not in existing_units
+    ]
+    if missing_units:
+        await db.guarnicoes.insert_many(missing_units)
     if await db.tipos_ocorrencia.count_documents({}) == 0:
         nomes = list(dict.fromkeys(a["crime"].title() for a in PENAL_CODE))
         await db.tipos_ocorrencia.insert_many([TipoOcorrencia(nome=n).model_dump() for n in nomes])

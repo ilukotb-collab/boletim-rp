@@ -88,7 +88,7 @@ export type BoFormato = "discord" | "texto";
 
 export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
   const dc = formato === "discord";
-  const b = (label: string, v: string) => `**${label}** ${v}`;
+  const b = (label: string, v: string) => (dc ? `**${label}** ${v}` : `${label} ${v}`);
   const t = totais(r.artigos);
   const natureza = r.artigos.length
     ? r.artigos.map((a) => (dc ? `• **${formatArt(a.art)} —** ${a.crime}` : `• ${formatArt(a.art)} — ${a.crime}`)).join("\n") +
@@ -139,37 +139,32 @@ ${SEP}
 ${vei}`;
   }
 
-  return `# BO -
+  return `${titulo} - ${r.tipo.toUpperCase()}
+${b("Data:", r.data)}
+${b("Hora:", r.hora)}
 
-**Data:** ${r.data}
-**Hora:** ${r.hora}
+UNIDADE/PREFIXO: ${unidade}
+${equipe}
 
-## UNIDADE/PREFIXO: ${unidade}
-${b("Encarregado(a):", r.equipe.encarregado)}
-${b("R2:", r.equipe.r2)}
-${b("3° Auxiliar:", r.equipe.aux3)}
-${b("4° Auxiliar:", r.equipe.aux4)}
-${b("5° Auxiliar:", r.equipe.aux5)}
-
-### LOCAL DOS FATOS:
+LOCAL DOS FATOS:
 ${bullets(r.local.split("\n"))}
 
-### NATUREZA DA OCORRÊNCIA:
+NATUREZA DA OCORRÊNCIA:
 ${natureza}
 
-### HISTÓRICO DA OCORRÊNCIA:
+HISTÓRICO DA OCORRÊNCIA:
 ${r.historico}
 
-### MATERIAL APREENDIDO:
+MATERIAL APREENDIDO:
 ${bullets(r.materiais)}
 
 ${SEP}
 
-### ENVOLVIDO(S):
+ENVOLVIDO(S):
 ${envolvidos}
 
 ${SEP}
 
-### VEÍCULO:
+VEÍCULO:
 ${vei}`;
 }

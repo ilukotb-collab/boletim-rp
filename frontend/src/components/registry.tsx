@@ -95,7 +95,7 @@ export function RegistryForm({
 
 /* ---------- Select de cadastro + botão "+" para cadastrar na hora ---------- */
 export function RegistrySelect({
-  reg, value, onChange, filter, defaults, allowNone, placeholder = "Selecione", testid, noAdd, searchable = false,
+  reg, value, onChange, filter, defaults, allowNone, placeholder = "Selecione", testid, noAdd, searchable,
 }: {
   reg: RegKey;
   value: string;
@@ -114,12 +114,18 @@ export function RegistrySelect({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const all = list.data ?? [];
-  const normalizedSearch = search.trim().toLocaleLowerCase("pt-BR");
   const items = (filter ? all.filter(filter) : all)
-    .filter((it) => !searchable || !normalizedSearch || config.label(it).toLocaleLowerCase("pt-BR").includes(normalizedSearch))
+    .filter((it) => !search.trim() || config.label(it).toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")))
     .slice();
   if (reg === "tipos-ocorrencia") items.sort((a, b) => a.nome.localeCompare(b.nome));
   const sections = (its: Item[]) => {
+    if (reg === "guarnicoes") {
+      return [
+        { title: "POLÍCIA MILITAR (PM)", items: its.filter((it) => it.corporacao === "PM") },
+        { title: "POLÍCIA CIVIL (PC)", items: its.filter((it) => it.corporacao === "PC") },
+        { title: "GUARDA CIVIL MUNICIPAL (GCM)", items: its.filter((it) => it.corporacao === "GCM") },
+      ].filter((section) => section.items.length);
+    }
     const gb = config.groupBy;
     if (!gb) return [{ title: "", items: its }];
     const groups = groupList.data ?? [];
@@ -136,26 +142,15 @@ export function RegistrySelect({
 
   return (
     <div className="flex gap-2">
-      <Select value={value || NONE} onValueChange={(v: string) => onChange(v === NONE ? "" : v)}>
+      <div className="min-w-0 flex-1 space-y-1">
+      {searchable && <Input aria-label={`Buscar ${config.title}`} placeholder={`Buscar ${config.title.toLowerCase()}...`} value={search} onChange={(e) => setSearch(e.target.value)} className="h-8" />}
+      <Select value={value || NONE} onValueChange={(v: string) => { onChange(v === NONE ? "" : v); setSearch(""); }}>
         <SelectTrigger className="w-full min-w-0" data-testid={testid}>
           <SelectValue>
             {(v) => <span className={v === NONE ? "text-slate-500" : "truncate"}>{v === NONE ? placeholder : labelOf(v as string)}</span>}
           </SelectValue>
         </SelectTrigger>
         <SelectContent className="max-h-80">
-          {searchable && (
-            <div className="sticky top-0 z-10 bg-slate-950 p-2" onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-              <Input
-                autoFocus
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => e.stopPropagation()}
-                placeholder="Buscar guarnição..."
-                aria-label="Buscar guarnição"
-                className="h-8"
-              />
-            </div>
-          )}
           {(allowNone || !value) && <SelectItem value={NONE}>— {placeholder} —</SelectItem>}
           {sections(items).map((sec) => (
             <SelectGroup key={sec.title || "_"}>
@@ -168,6 +163,7 @@ export function RegistrySelect({
           {items.length === 0 && <div className="px-2 py-1.5 text-sm text-slate-500">Nenhum cadastro</div>}
         </SelectContent>
       </Select>
+      </div>
       {!noAdd && (
         <>
           <Button
