@@ -101,6 +101,9 @@ export default function Dashboard() {
     queryFn: () => apiGet<CodigoPenalGrupo[]>("/codigo-penal/grupos"),
   });
   const activeCity = cities.data?.find((city) => city.id === cityFilter);
+  const selectedCityName = cityFilter
+    ? activeCity?.nome ?? (cities.isLoading ? "Carregando cidade…" : "Cidade não encontrada")
+    : "Todas as cidades";
   const summary = useQuery({
     queryKey: ["dashboard-resumo", cityFilter],
     queryFn: () => apiGet<DashboardSummary>(`/dashboard/resumo${cityFilter ? `?cidade_id=${encodeURIComponent(cityFilter)}` : ""}`),
@@ -128,7 +131,7 @@ export default function Dashboard() {
         </div>
         <div className="page-hero-meta dashboard-hero-meta">
           <div className="page-hero-meta-item"><span className="page-hero-meta-icon"><ShieldCheck className="size-4" /></span><span><strong>Acesso administrativo</strong><small>Indicadores protegidos</small></span></div>
-          <div className="page-hero-meta-item"><span className="page-hero-meta-icon page-hero-meta-icon-gold"><CalendarDays className="size-4" /></span><span><strong>{activeCity?.nome ?? "Todas as cidades"}</strong><small>Filtro de cidade ativo</small></span></div>
+          <div className="page-hero-meta-item"><span className="page-hero-meta-icon page-hero-meta-icon-gold"><CalendarDays className="size-4" /></span><span><strong>{selectedCityName}</strong><small>Filtro de cidade ativo</small></span></div>
           <div className="page-hero-meta-item"><span className="page-hero-meta-icon page-hero-meta-icon-green"><Activity className="size-4" /></span><span><strong>Atualização automática</strong><small>A cada 60 segundos</small></span></div>
         </div>
       </section>
@@ -140,9 +143,9 @@ export default function Dashboard() {
       )}
 
       <section className="dashboard-scope-filter">
-        <div><span>ESCOPO DOS INDICADORES</span><strong>{activeCity?.nome ?? "Todas as cidades"}</strong></div>
+        <div><span>ESCOPO DOS INDICADORES</span><strong>{selectedCityName}</strong></div>
         <Select value={cityFilter || "todas"} onValueChange={(value) => setCityFilter(value === "todas" ? "" : value)}>
-          <SelectTrigger className="w-full sm:w-[240px]" aria-label="Filtrar painel por cidade"><SelectValue placeholder="Todas as cidades" /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-[240px]" aria-label="Filtrar painel por cidade"><SelectValue placeholder="Todas as cidades">{(value) => value === "todas" ? "Todas as cidades" : cities.data?.find((city) => city.id === value)?.nome ?? (cities.isLoading ? "Carregando…" : "Cidade não encontrada")}</SelectValue></SelectTrigger>
           <SelectContent>
             <SelectItem value="todas">Todas as cidades</SelectItem>
             {(cities.data ?? []).map((city) => <SelectItem key={city.id} value={city.id}>{city.nome}</SelectItem>)}

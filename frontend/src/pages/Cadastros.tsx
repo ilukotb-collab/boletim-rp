@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Boxes, CarFront, Pencil, Shield, Trash2 } from "lucide-react";
@@ -57,15 +57,90 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
   const [edit, setEdit] = useState<{ id: string; values: Record<string, string> } | null>(null);
   const [corpFilter, setCorpFilter] = useState("TODAS");
   const list = useRegistry(key);
+  const groupsByGuarnicao = key === "viaturas" || key === "policiais";
+  const guarnicoes = useQuery({
+    queryKey: ["guarnicoes"],
+    queryFn: () => apiGet<Item[]>("/guarnicoes"),
+    enabled: groupsByGuarnicao,
+  });
   useEffect(() => { setEdit(null); }, [activeCityId, key]);
   const visibleItems = key === "guarnicoes" && corpFilter !== "TODAS"
     ? (list.data ?? []).filter((it) => it.corporacao === corpFilter)
     : list.data ?? [];
 
+  const corpOrder: Record<string, number> = { PM: 0, PC: 1, GCM: 2 };
+  const corpLabel: Record<string, string> = {
+    PM: "Polícia Militar",
+    PC: "Polícia Civil",
+    GCM: "Guarda Civil Municipal",
+  };
+  const compareItems = (a: Item, b: Item) => {
+    if (key === "viaturas") {
+      return String(a.prefixo ?? "").localeCompare(String(b.prefixo ?? ""), "pt-BR", { numeric: true, sensitivity: "base" });
+    }
+    return String(a.patente ?? "").localeCompare(String(b.patente ?? ""), "pt-BR", { sensitivity: "base" })
+      || String(a.nome ?? "").localeCompare(String(b.nome ?? ""), "pt-BR", { sensitivity: "base" });
+  };
+  const knownGuarnicaoIds = new Set((guarnicoes.data ?? []).map((unit) => unit.id));
+  const groupedSections = groupsByGuarnicao && !guarnicoes.isLoading && !guarnicoes.isError
+    ? [
+        ...(guarnicoes.data ?? [])
+          .slice()
+          .sort((a, b) => (corpOrder[a.corporacao ?? ""] ?? 99) - (corpOrder[b.corporacao ?? ""] ?? 99)
+            || String(a.nome ?? "").localeCompare(String(b.nome ?? ""), "pt-BR", { sensitivity: "base" }))
+          .map((unit) => ({
+            id: unit.id,
+            title: unit.nome,
+            corporation: unit.corporacao ?? "",
+            items: visibleItems.filter((item) => item.guarnicao_id === unit.id).sort(compareItems),
+          }))
+          .filter((section) => section.items.length > 0),
+        ...(() => {
+          const withoutUnit = visibleItems.filter((item) => !item.guarnicao_id);
+          const unknownUnit = visibleItems.filter((item) => Boolean(item.guarnicao_id) && !knownGuarnicaoIds.has(item.guarnicao_id));
+          return [
+            ...(withoutUnit.length ? [{ id: "__sem_guarnicao__", title: "Sem guarnição", corporation: "", items: withoutUnit.sort(compareItems) }] : []),
+            ...(unknownUnit.length ? [{ id: "__guarnicao_nao_encontrada__", title: "Guarnição não encontrada", corporation: "", items: unknownUnit.sort(compareItems) }] : []),
+          ];
+        })(),
+      ]
+    : [];
+
   const del = useMutation({
     mutationFn: (id: string) => apiDelete(config.scope === "city" ? `/${key}/${id}?cidade_id=${encodeURIComponent(activeCityId)}` : `/${key}/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: [key] }); toast(`${singular} removido(a)`); },
   });
+
+  const renderItemRow = (it: Item) => (
+    <TableRow key={it.id} data-testid={`${key}-row-${it.id}`}>
+      {fields.map((f) => (
+        <TableCell key={f.key}>
+          {f.ref ? (
+            it[f.key] ? <RefLabel reg={f.ref} id={it[f.key]} /> : <span className="text-slate-600">—</span>
+          ) : f.options ? (
+            f.options.find((o) => o.value === it[f.key])?.label ?? it[f.key]
+          ) : (
+            it[f.key] || <span className="text-slate-600">—</span>
+          )}
+        </TableCell>
+      ))}
+      <TableCell className="text-right whitespace-nowrap">
+        <Button
+          size="icon-sm" variant="ghost" aria-label="Editar" data-testid={`${key}-edit-${it.id}`}
+          onClick={() => setEdit({ id: it.id, values: Object.fromEntries(fields.map((f) => [f.key, it[f.key] ?? ""])) })}
+        >
+          <Pencil className="size-4" />
+        </Button>
+        <Button
+          size="icon-sm" variant="ghost" aria-label="Excluir" data-testid={`${key}-delete-${it.id}`}
+          className="text-red-400 hover:text-red-300"
+          onClick={() => del.mutate(it.id)}
+        >
+          <Trash2 className="size-4" />
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -94,6 +169,15 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
             ))}
           </div>
         )}
+        {groupsByGuarnicao && (
+          <div className="flex items-center justify-between gap-3 px-3 py-2 mb-1 rounded-lg bg-slate-950/50">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-300">Organização por guarnição</p>
+              <p className="text-[11px] text-slate-500">Os registros estão separados pela unidade responsável.</p>
+            </div>
+            <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300">{visibleItems.length} {key === "viaturas" ? "viatura(s)" : "policial(is)"}</span>
+          </div>
+        )}
         <Table data-testid={`${key}-table`}>
           <TableHeader>
             <TableRow>
@@ -105,38 +189,36 @@ function RegistryPanel({ config }: { config: RegistryConfig }) {
             {list.isLoading && (
               <TableRow><TableCell colSpan={fields.length + 1} className="text-slate-500">Carregando…</TableCell></TableRow>
             )}
-            {(list.isError || (list.data && visibleItems.length === 0)) && (
+            {groupsByGuarnicao && !list.isLoading && guarnicoes.isLoading && (
+              <TableRow><TableCell colSpan={fields.length + 1} className="text-slate-500">Carregando guarnições para organizar os registros…</TableCell></TableRow>
+            )}
+            {groupsByGuarnicao && guarnicoes.isError && visibleItems.length > 0 && (
+              <TableRow><TableCell colSpan={fields.length + 1} className="text-amber-300">Não foi possível carregar as guarnições. Exibindo os registros sem agrupamento temporariamente.</TableCell></TableRow>
+            )}
+            {list.isError && (
+              <TableRow><TableCell colSpan={fields.length + 1} className="text-red-300">Não foi possível carregar os registros. Atualize a página e tente novamente.</TableCell></TableRow>
+            )}
+            {!list.isError && visibleItems.length === 0 && (
               <TableRow><TableCell colSpan={fields.length + 1} className="text-slate-500" data-testid={`${key}-empty`}>Nenhum registro para este filtro.</TableCell></TableRow>
             )}
-            {!list.isError && visibleItems.map((it) => (
-              <TableRow key={it.id} data-testid={`${key}-row-${it.id}`}>
-                {fields.map((f) => (
-                  <TableCell key={f.key}>
-                    {f.ref ? (
-                      it[f.key] ? <RefLabel reg={f.ref} id={it[f.key]} /> : <span className="text-slate-600">—</span>
-                    ) : f.options ? (
-                      f.options.find((o) => o.value === it[f.key])?.label ?? it[f.key]
-                    ) : (
-                      it[f.key] || <span className="text-slate-600">—</span>
-                    )}
+            {!list.isError && !groupsByGuarnicao && visibleItems.map(renderItemRow)}
+            {!list.isError && groupsByGuarnicao && guarnicoes.isError && visibleItems.map(renderItemRow)}
+            {!list.isError && groupsByGuarnicao && !guarnicoes.isLoading && !guarnicoes.isError && groupedSections.map((section) => (
+              <Fragment key={section.id}>
+                <TableRow className="border-y border-slate-700 bg-slate-800/80 hover:bg-slate-800/80">
+                  <TableCell colSpan={fields.length + 1} className="py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {section.corporation ? <span className="shrink-0 rounded-md border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">{section.corporation}</span> : null}
+                        <strong className="truncate text-sm text-slate-100">{section.title}</strong>
+                        {section.corporation && <span className="hidden text-xs text-slate-500 sm:inline">{corpLabel[section.corporation] ?? section.corporation}</span>}
+                      </div>
+                      <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-300">{section.items.length} {key === "viaturas" ? "viatura(s)" : "policial(is)"}</span>
+                    </div>
                   </TableCell>
-                ))}
-                <TableCell className="text-right whitespace-nowrap">
-                  <Button
-                    size="icon-sm" variant="ghost" aria-label="Editar" data-testid={`${key}-edit-${it.id}`}
-                    onClick={() => setEdit({ id: it.id, values: Object.fromEntries(fields.map((f) => [f.key, it[f.key] ?? ""])) })}
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button
-                    size="icon-sm" variant="ghost" aria-label="Excluir" data-testid={`${key}-delete-${it.id}`}
-                    className="text-red-400 hover:text-red-300"
-                    onClick={() => del.mutate(it.id)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
+                </TableRow>
+                {section.items.map(renderItemRow)}
+              </Fragment>
             ))}
           </TableBody>
         </Table>
