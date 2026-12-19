@@ -1,0 +1,7 @@
+ALTERACAO: Fundo da prévia Texto para FiveM
+
+Substitua no GitHub:
+frontend/src/index.css
+
+A prévia FiveM mantém sua estrutura própria (títulos, negritos, espaçamento e divisórias), mas agora usa o mesmo fundo escuro em gradiente das abas Discord e Texto simples.
+Não é necessário alterar o backend.

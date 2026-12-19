@@ -381,18 +381,19 @@
 }
 .bo-preview-terminal::selection { background: rgba(237,189,104,.3); }
 
-/* Prévia Texto para FiveM: aparência de documento azul da referência enviada. */
+/* Prévia Texto para FiveM: mantém a diagramação própria sobre o mesmo fundo escuro das outras abas. */
 .bo-fivem-document {
   min-height: 380px;
   padding: 18px 16px 22px;
-  border-color: rgba(151,184,222,.24) !important;
-  background: #1d4476;
-  color: #f4f7fc;
+  border-color: rgba(126,158,198,.2) !important;
+  background: linear-gradient(160deg, #050d18, #081321) !important;
+  color: #d4e0ef;
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 13px;
   line-height: 1.55;
   letter-spacing: 0;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 10px 25px rgba(0,0,0,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 10px 25px rgba(0,0,0,.19);
+  scrollbar-color: #314b6c #0b1523;
 }
 .bo-fivem-title {
   margin: 0 0 20px;
