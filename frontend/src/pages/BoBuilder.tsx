@@ -96,7 +96,8 @@ const FLAGS = [
   ["disparos", "Houve disparos"],
 ] as const;
 
-const TEXTO_PRE_ESCRITO = "Guarnição COE, Viatura Modelo Hilux 94003, encarregado(a) Sub-Tenente Rita Nascimento e R2 Cabo Bela Vasconcelos. Denuncia de furto qualificado na Av. 23 de Maio próximo a Praça da Sé, ouve flagrante, Suspeito Fugiu em um Uno cor Preta placa ABC1234, Durante longo acompanhamento, capotou e fugiu a pé, os suspeitos Luna Devil RG 149 e Barbie Vasconcelos RG 209 foram capturados e algemados. Apreendemos 2 lockpicks e 1 pistola Glock 18c.";
+const TEXTO_PRE_ESCRITO =
+  "Guarnição COE, viatura modelo Hilux 94003, encarregada Sub-Tenente Rita Nascimento e R2 Cabo Bela Vasconcelos. A equipe recebeu uma denúncia de furto qualificado na Avenida 23 de Maio, nas proximidades da Praça da Sé. Durante a averiguação, a equipe flagrou a ação e, ao avistarem os policiais, os suspeitos fugiram em um Uno preto, placa ABC1234. Durante o acompanhamento, o veículo capotou. Em seguida, os indivíduos tentaram fugir a pé, mas foram capturados e identificados como Luna Devil, RG 149, e Barbie Vasconcelos, RG 209. Ambos foram algemados. Com eles, foram encontrados dois lockpicks e uma pistola Glock 18C.";
 
 const DEFAULT_FLAGS: Flags = {
   ordem_parada_desobedecida: false, fuga_veiculo: false, direcao_perigosa: false, colisoes: false,
