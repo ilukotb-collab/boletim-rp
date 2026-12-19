@@ -92,15 +92,15 @@ export default function AppShell() {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-16 z-50 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto h-full px-4 md:px-8 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3" data-testid="app-brand">
-            <div className="size-9 rounded-md bg-gradient-to-br from-blue-600 to-blue-900 grid place-items-center ring-1 ring-amber-500/40">
-              <Shield className="size-5 text-amber-400" />
+      <header className="app-topbar fixed top-0 left-0 right-0 h-16 z-50 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl">
+        <div className="app-topbar-inner max-w-7xl mx-auto h-full px-4 md:px-8 flex items-center justify-between gap-3">
+          <div className="app-brand flex items-center gap-3" data-testid="app-brand">
+            <div className="brand-mark size-10 rounded-xl bg-gradient-to-br from-blue-600 to-blue-900 grid place-items-center ring-1 ring-amber-500/40">
+              <Shield className="size-5 text-amber-300" />
             </div>
             <div className="leading-tight hidden sm:block">
               <p className="font-heading font-black uppercase tracking-tight text-base">BO Polícia</p>
-              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400">PM · PC · GCM</p>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400">Sistema de registro operacional</p>
             </div>
           </div>
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
@@ -114,8 +114,8 @@ export default function AppShell() {
                   aria-label={l.label}
                   className={({ isActive }) =>
                     cn(
-                      "px-2 py-2 rounded-md text-[10px] sm:px-3 sm:text-xs md:text-sm font-semibold uppercase tracking-wider transition-colors duration-150",
-                      isActive ? "bg-blue-600/20 text-blue-300 ring-1 ring-blue-500/40" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60",
+                      "app-nav-link px-2 py-2 rounded-md text-[10px] sm:px-3 sm:text-xs md:text-sm font-semibold uppercase tracking-wider transition-colors duration-150",
+                      isActive ? "app-nav-link-active bg-blue-600/20 text-blue-300 ring-1 ring-blue-500/40" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60",
                     )
                   }
                 >
@@ -124,7 +124,7 @@ export default function AppShell() {
                 </NavLink>
               ))}
             </nav>
-            <div className="w-[92px] shrink-0 sm:w-[155px] md:w-[175px]" data-testid="global-city-selector">
+            <div className="app-city-select w-[92px] shrink-0 sm:w-[155px] md:w-[175px]" data-testid="global-city-selector">
               <Select value={selectedCityId} onValueChange={handleCityChange} disabled={cityGroups.isLoading || cities.length === 0}>
                 <SelectTrigger className="h-9 w-full border-slate-700 bg-slate-900/80 px-2 text-[10px] sm:px-3 sm:text-xs" data-testid="global-city-select" aria-label="Selecionar cidade ativa">
                   <MapPin className="size-3.5 shrink-0 text-amber-400" />
@@ -157,7 +157,7 @@ export default function AppShell() {
           </div>
         </div>
       </header>
-      <main className="pt-24 pb-16 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
+      <main className="app-main pt-24 pb-16 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
         <Outlet />
       </main>
       <SenhaDialog open={senhaOpen} onOpenChange={setSenhaOpen} />

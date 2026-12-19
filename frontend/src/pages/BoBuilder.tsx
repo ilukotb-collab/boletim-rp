@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Download, Eraser, FileText, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import { errorMessage } from "@/lib/auth";
 import type { Agora, Artigo, ArtigoJustificativa, CodigoPenalGrupo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
@@ -19,10 +19,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 function Section({ n, title, children }: { n: string; title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 backdrop-blur-sm p-5 space-y-4 animate-rise">
-      <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-3">
-        <span className="font-mono text-xs text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">{n}</span>
-        {title}
+    <section className="bo-section rounded-xl border border-slate-800 bg-slate-900/60 backdrop-blur-sm p-5 space-y-4 animate-rise">
+      <h2 className="bo-section-heading font-heading font-black uppercase tracking-tight text-lg flex items-center gap-3">
+        <span className="bo-section-index font-mono text-xs text-amber-400 border border-amber-500/40 rounded px-1.5 py-0.5">{n}</span>
+        <span className="bo-section-title">{title}</span>
       </h2>
       {children}
     </section>
@@ -32,7 +32,7 @@ function Section({ n, title, children }: { n: string; title: string; children: R
 function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <div className={className}>
-      <Label className="text-xs uppercase tracking-wider font-semibold text-slate-400 mb-1.5 block">{label}</Label>
+      <Label className="bo-field-label text-xs uppercase tracking-wider font-semibold text-slate-400 mb-1.5 block">{label}</Label>
       {children}
     </div>
   );
@@ -324,22 +324,31 @@ export default function BoBuilder() {
   const envIds = form.envolvidos.filter(Boolean);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <div className="lg:col-span-7 space-y-6">
-        <div>
-          <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">PM · PC · GCM</p>
-          <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">BO Polícia</h1>
-          <p className="text-slate-400 mt-2 max-w-xl">Digite o relato e deixe a IA preencher tudo — ou preencha manualmente. O B.O é montado ao vivo ao lado.</p>
+    <div className="bo-builder-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="bo-form-column lg:col-span-7 space-y-6">
+        <section className="page-hero animate-rise">
+          <div className="page-hero-main">
+            <div className="page-hero-eyebrow"><span className="page-hero-dot" /> PM · PC · GCM <span className="page-hero-eyebrow-divider">/</span> REGISTRO OPERACIONAL</div>
+            <h1 className="page-hero-title">Novo boletim <span>de ocorrência</span></h1>
+            <p className="page-hero-description">Organize os dados da ocorrência, confira o enquadramento e acompanhe a montagem do documento em tempo real.</p>
+          </div>
+          <div className="page-hero-meta" aria-label="Recursos do sistema">
+            <div className="page-hero-meta-item"><span className="page-hero-meta-icon"><Wand2 className="size-4" /></span><span><strong>Assistente IA</strong><small>Preenchimento orientado</small></span></div>
+            <div className="page-hero-meta-item"><span className="page-hero-meta-icon page-hero-meta-icon-gold"><CheckCircle2 className="size-4" /></span><span><strong>Conferência penal</strong><small>Revisão antes da seleção</small></span></div>
+            <div className="page-hero-meta-item"><span className="page-hero-meta-icon page-hero-meta-icon-green"><FileText className="size-4" /></span><span><strong>Prévia instantânea</strong><small>Documento editável</small></span></div>
+          </div>
+        </section>
 
-        </div>
-
-        <section className="rounded-xl border border-blue-500/40 bg-gradient-to-br from-blue-950/60 to-slate-900/60 p-5 space-y-3 animate-rise">
-          <h2 className="font-heading font-black uppercase tracking-tight text-lg flex items-center gap-2">
-            <Wand2 className="size-5 text-amber-400" /> Preenchimento automático com IA
-          </h2>
+        <section className="ai-panel rounded-xl border border-blue-500/40 bg-gradient-to-br from-blue-950/60 to-slate-900/60 p-5 space-y-3 animate-rise">
+          <div className="ai-panel-heading">
+            <div className="ai-panel-icon"><Wand2 className="size-5 text-amber-300" /></div>
+            <div className="min-w-0"><h2 className="font-heading font-black uppercase tracking-tight text-lg">Preenchimento automático com IA</h2><p>Descreva os fatos com suas próprias palavras.</p></div>
+            <span className="ai-panel-tag">ASSISTENTE</span>
+          </div>
           <Textarea
             data-testid="ia-relato-input"
             rows={4}
+            className="ai-prompt-input"
             placeholder="Ex: Guarnição ROMU, viatura GCM-102, encarregado Sgt Rocha e R2 Sd Lima. Denúncia de furto qualificado na Praça Legion. Suspeito João Silva RG 5521 fugiu num Sultan preto placa ABC1234, capotou e fugiu a pé. Apreendemos 2 lockpicks e 1 pistola."
             value={relato}
             onChange={(e) => setRelato(e.target.value)}
@@ -361,7 +370,7 @@ export default function BoBuilder() {
             <Sparkles className="size-4" />
             {preencher.isPending ? "Analisando relato e revisando artigos…" : "Preencher B.O com IA"}
           </Button>
-          <p className="text-xs text-slate-500">A IA analisa os fatos, compara os artigos com o código penal da cidade ativa e faz uma segunda revisão antes de selecioná-los. O processo pode levar um pouco mais de tempo. Revise todos os campos; cadastros inexistentes podem ser criados automaticamente.</p>
+          <p className="ai-panel-note">A IA analisa os fatos e compara os possíveis enquadramentos com o código penal da cidade ativa. Uma segunda revisão é feita antes da seleção automática. Confira os campos e o texto final antes de utilizar o boletim.</p>
           {articleReview.status !== "idle" && (
             <div
               className={`rounded-lg border p-3 space-y-2 ${articleReview.status === "indisponivel" ? "border-amber-500/40 bg-amber-950/20" : "border-emerald-500/30 bg-emerald-950/15"}`}
@@ -545,7 +554,7 @@ export default function BoBuilder() {
           </div>
           <div className="grid grid-cols-2 gap-2">
             {FLAGS.map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 rounded-md border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm cursor-pointer hover:border-blue-500/40 transition-colors duration-150">
+              <label key={k} className="bo-flag-card flex items-center gap-2 rounded-md border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm cursor-pointer hover:border-blue-500/40 transition-colors duration-150">
                 <Checkbox data-testid={`ia-flag-${k}`} checked={flags[k]} onCheckedChange={(v) => setFlags((f) => ({ ...f, [k]: Boolean(v) }))} />
                 {label}
               </label>
@@ -569,25 +578,26 @@ export default function BoBuilder() {
         </Section>
       </div>
 
-      <aside className="lg:col-span-5 lg:sticky lg:top-20 space-y-3">
-        <div className="flex items-center justify-between">
-          <p className="text-xs uppercase tracking-[0.2em] font-semibold text-slate-400 flex items-center gap-2">
-            <span className="size-2 rounded-full bg-emerald-400 animate-pulse" /> Prévia ao vivo
-          </p>
-          <div className="flex gap-2">
+      <aside className="bo-preview-panel lg:col-span-5 lg:sticky lg:top-20 space-y-3">
+        <div className="bo-preview-header">
+          <div className="bo-preview-heading">
+            <span className="bo-preview-live-dot" />
+            <div><p>Prévia do documento</p><small>Atualizada automaticamente</small></div>
+          </div>
+          <div className="bo-preview-actions">
             <Button size="sm" variant="ghost" onClick={limpar} data-testid="bo-limpar-button"><Eraser className="size-4" /> Limpar Tudo</Button>
             <Button size="sm" variant="outline" onClick={baixar} data-testid="bo-baixar-button"><Download className="size-4" /> .txt</Button>
             <Button size="sm" onClick={copiar} data-testid="bo-copiar-button" className="bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition-transform"><Copy className="size-4" /> Copiar B.O</Button>
           </div>
         </div>
-        <div className="inline-flex rounded-md border border-slate-800 bg-slate-950/60 p-0.5" role="tablist">
+        <div className="bo-preview-format inline-flex rounded-md border border-slate-800 bg-slate-950/60 p-0.5" role="tablist" aria-label="Formato do documento">
           {(["discord", "texto"] as const).map((f) => (
             <button
               key={f}
               type="button"
               data-testid={`bo-formato-${f}`}
               onClick={() => setFormato(f)}
-              className={`px-3 py-1 text-xs font-semibold uppercase tracking-wider rounded transition-colors duration-150 ${formato === f ? "bg-blue-600 text-white" : "text-slate-400 hover:text-slate-100"}`}
+              className={`bo-preview-format-option px-3 py-1 text-xs font-semibold uppercase tracking-wider rounded transition-colors duration-150 ${formato === f ? "bg-blue-600 text-white" : "text-slate-400 hover:text-slate-100"}`}
             >
               {f === "discord" ? "Discord" : "Texto simples"}
             </button>
@@ -595,7 +605,7 @@ export default function BoBuilder() {
         </div>
         <pre
           data-testid="bo-preview"
-          className="bg-terminal border border-slate-800 rounded-xl p-5 font-mono text-[13px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words max-h-[calc(100vh-9rem)] overflow-y-auto shadow-2xl shadow-blue-950/40"
+          className="bo-preview-terminal bg-terminal border border-slate-800 rounded-xl p-5 font-mono text-[13px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words max-h-[calc(100vh-9rem)] overflow-y-auto shadow-2xl shadow-blue-950/40"
         >
           {boText}
         </pre>

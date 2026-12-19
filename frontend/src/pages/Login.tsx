@@ -50,11 +50,11 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen grid place-items-center px-4 py-10">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur-xl p-8 space-y-5 shadow-2xl shadow-blue-950/50 animate-rise">
-        <div className="flex items-center gap-3">
-          <div className="size-11 rounded-md bg-gradient-to-br from-blue-600 to-blue-900 grid place-items-center ring-1 ring-amber-500/40">
-            <Shield className="size-6 text-amber-400" />
+    <div className="login-screen min-h-screen grid place-items-center px-4 py-10">
+      <div className="login-card w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur-xl p-8 space-y-5 shadow-2xl shadow-blue-950/50 animate-rise">
+        <div className="login-brand flex items-center gap-3">
+          <div className="brand-mark size-12 rounded-xl bg-gradient-to-br from-blue-600 to-blue-900 grid place-items-center ring-1 ring-amber-500/40">
+            <Shield className="size-6 text-amber-300" />
           </div>
           <div>
             <h1 className="font-heading font-black uppercase tracking-tight text-2xl">BO Polícia</h1>
