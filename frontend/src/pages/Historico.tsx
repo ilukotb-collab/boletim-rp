@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock, Check, ChevronLeft, ChevronRight, Clipboard, Download,
-  Eye, FileText, Filter, History as HistoryIcon, Search, ShieldCheck,
+  Eye, FileText, Filter, History as HistoryIcon, Search, ShieldCheck, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { apiGet } from "@/lib/api";
-import { useMe } from "@/lib/auth";
+import { apiDelete, apiGet } from "@/lib/api";
+import { errorMessage, useMe } from "@/lib/auth";
 import type { CodigoPenalGrupo } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -68,12 +68,15 @@ function saveTextFile(title: string, text: string) {
 
 export default function Historico() {
   const me = useMe();
+  const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [draft, setDraft] = useState(searchParams.get("q") ?? "");
   const [term, setTerm] = useState(searchParams.get("q") ?? "");
   const [city, setCity] = useState(searchParams.get("cidade_id") ?? "");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get("abrir"));
+  const [deleteTarget, setDeleteTarget] = useState<BoletimItem | null>(null);
+  const isAdmin = me.data?.role === "admin";
 
   const cities = useQuery({
     queryKey: ["codigo-penal-grupos"],
@@ -87,12 +90,12 @@ export default function Historico() {
       if (city) params.set("cidade_id", city);
       return apiGet<HistoryResponse>(`/bo/historico?${params.toString()}`);
     },
-    enabled: me.data?.role === "admin",
+    enabled: isAdmin,
   });
   const detail = useQuery({
     queryKey: ["bo-historico-detalhe", selectedId],
     queryFn: () => apiGet<BoletimDetail>(`/bo/historico/${selectedId}`),
-    enabled: me.data?.role === "admin" && Boolean(selectedId),
+    enabled: isAdmin && Boolean(selectedId),
   });
 
   useEffect(() => {
@@ -100,8 +103,31 @@ export default function Historico() {
     if (requested && requested !== selectedId) setSelectedId(requested);
   }, [searchParams, selectedId]);
 
+  const removeHistory = useMutation({
+    mutationFn: (id: string) => apiDelete<{ ok: boolean }>(`/bo/historico/${id}`),
+    onSuccess: async (_, deletedId) => {
+      setDeleteTarget(null);
+      if ((history.data?.items.length ?? 0) <= 1 && page > 1) {
+        setPage((current) => Math.max(1, current - 1));
+      }
+      if (selectedId === deletedId) {
+        setSelectedId(null);
+        const next = new URLSearchParams(searchParams);
+        next.delete("abrir");
+        setSearchParams(next);
+      }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bo-historico"] }),
+        qc.invalidateQueries({ queryKey: ["bo-historico-detalhe"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard-resumo"] }),
+      ]);
+      toast.success("B.O. removido do histórico.");
+    },
+    onError: (error) => toast.error(errorMessage(error, "Não foi possível excluir o B.O. do histórico.")),
+  });
+
   const pages = useMemo(() => Math.max(1, Math.ceil((history.data?.total ?? 0) / PAGE_SIZE)), [history.data?.total]);
-  if (me.data && me.data.role !== "admin") return <Navigate to="/" replace />;
+  if (me.data && !isAdmin) return <Navigate to="/" replace />;
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -195,7 +221,7 @@ export default function Historico() {
                 <TableHead>Documento</TableHead>
                 <TableHead>Responsável</TableHead>
                 <TableHead>Cidade</TableHead>
-                <TableHead className="text-right">Ação</TableHead>
+                <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -210,7 +236,27 @@ export default function Historico() {
                   <TableCell className="min-w-[220px]"><div className="font-medium text-slate-100">{item.titulo}</div><div className="mt-1 text-[10px] uppercase tracking-wider text-slate-500">{item.tipo_ocorrencia || (item.historico_migrado ? "Classificação antiga não disponível" : "Tipo não informado")} · {item.historico_migrado ? `Histórico anterior${(item.total_acoes ?? 0) > 0 ? ` · ${item.total_acoes} ação(ões) novas` : " consolidado"}` : `${item.total_acoes ?? 1} ação(ões) · ${(item.origens ?? [item.ultima_origem]).filter(Boolean).join(" / ") || "Registro"}`}</div></TableCell>
                   <TableCell><div className="text-sm">{item.autor_nome}</div><div className="text-xs text-slate-500">@{item.autor_username || "—"}</div></TableCell>
                   <TableCell className="text-sm text-slate-400">{item.cidade_nome || "Não identificada"}</TableCell>
-                  <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => openDetail(item.id)} className="gap-1.5" data-testid={`bo-history-view-${item.id}`}><Eye className="size-4" /><span className="hidden sm:inline">Visualizar</span></Button></TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => openDetail(item.id)} className="gap-1.5" data-testid={`bo-history-view-${item.id}`}>
+                        <Eye className="size-4" /><span className="hidden sm:inline">Visualizar</span>
+                      </Button>
+                      {isAdmin && (
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="destructive"
+                          aria-label={`Excluir ${item.titulo} do histórico`}
+                          title="Excluir do histórico"
+                          onClick={() => setDeleteTarget(item)}
+                          disabled={removeHistory.isPending}
+                          data-testid={`bo-history-delete-${item.id}`}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -251,6 +297,33 @@ export default function Historico() {
               <pre className="history-document-text">{detail.data.texto}</pre>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !removeHistory.isPending) setDeleteTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-300">
+              <Trash2 className="size-5" /> Excluir B.O. do histórico?
+            </DialogTitle>
+            <DialogDescription>
+              O registro <strong className="text-foreground">{deleteTarget?.titulo || "selecionado"}</strong> deixará de aparecer no histórico e nos indicadores do painel. Esta ação não pode ser desfeita.
+              O evento de exclusão ficará registrado nos logs administrativos.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={removeHistory.isPending}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => { if (deleteTarget) removeHistory.mutate(deleteTarget.id); }}
+              disabled={!deleteTarget || removeHistory.isPending}
+              data-testid="bo-history-confirm-delete"
+            >
+              <Trash2 className="size-4" /> {removeHistory.isPending ? "Excluindo…" : "Excluir definitivamente"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       <p className="dashboard-footnote"><Check className="inline size-3.5 mr-1" /> O histórico mostra o texto efetivamente copiado ou baixado. Ações repetidas sobre o mesmo conteúdo são reunidas em um único registro.</p>

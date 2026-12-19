@@ -457,6 +457,38 @@ async def obter_historico_bo(bo_id: str, _: dict = Depends(require_admin)):
     return record
 
 
+@router.delete("/bo/historico/{bo_id}")
+async def excluir_historico_bo(bo_id: str, user: dict = Depends(require_admin)):
+    """Remove um B.O. do histórico; a ação administrativa fica registrada na auditoria."""
+    await _migrate_legacy_bo_logs()
+    record = await db.boletins.find_one({"id": bo_id}, {"_id": 0})
+    if not record:
+        raise HTTPException(404, "Boletim não encontrado ou já excluído.")
+
+    result = await db.boletins.delete_one({"id": bo_id})
+    if result.deleted_count != 1:
+        raise HTTPException(404, "Boletim não encontrado ou já excluído.")
+
+    # Mantém a trilha de auditoria: quem excluiu, qual registro e quando.
+    # O texto original não é duplicado neste evento de exclusão.
+    await _write_audit(
+        user,
+        "bo_historico_excluido",
+        "boletins",
+        bo_id,
+        str(record.get("titulo") or "B.O."),
+        {
+            "autor_id": str(record.get("autor_id") or ""),
+            "autor_nome": str(record.get("autor_nome") or ""),
+            "cidade_id": str(record.get("cidade_id") or ""),
+            "cidade_nome": str(record.get("cidade_nome") or ""),
+            "created_at": record.get("created_at"),
+            "historico_migrado": bool(record.get("historico_migrado", False)),
+        },
+    )
+    return {"ok": True}
+
+
 @router.post("/bo/registrar")
 async def registrar_bo(body: BoLogRequest, user: dict = Depends(get_current_user)):
     texto = body.texto.strip()
