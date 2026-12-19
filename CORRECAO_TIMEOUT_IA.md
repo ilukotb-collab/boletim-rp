@@ -1,30 +1,28 @@
-# Correção de lentidão na contingência de IA
+# Ajuste dos tempos de análise da IA
 
-Esta revisão corrige o cenário observado nos logs de 18/12/2026: os modelos Gemini retornavam 503/timeout e a chamada Cloudflare Workers AI ultrapassava o limite de 22 segundos.
+A configuração anterior priorizava respostas rápidas, com janelas curtas que podiam interromper o Gemini e a Cloudflare antes de concluir a análise. Nesta versão, a prioridade passa a ser a qualidade do preenchimento e a conferência dos artigos penais.
 
-## O que mudou
+## Configuração atual do backend
 
-- GLM-4.7-Flash: desativa o raciocínio interno com `reasoning_effort: null` e `chat_template_kwargs.enable_thinking: false`.
-- Preenchimento automático: ativa `response_format: {"type":"json_object"}` e mantém a validação do JSON no backend.
-- Limites de saída: 1.600 tokens para preenchimento estruturado e 800 para histórico.
-- Gemini: tenta no máximo dois modelos por requisição, com timeout por modelo limitado a 10 segundos e janela total limitada a 20 segundos.
-- Cloudflare: mantém timeout configurável entre 8 e 25 segundos e registra a duração da chamada quando responde ou expira.
+| Etapa | Padrão | Limite máximo
+|---|---:|---:|
+| Timeout por tentativa Gemini | 40 segundos | 60 segundos |
+| Janela total da cadeia Gemini | 90 segundos | 120 segundos |
+| Cloudflare Workers AI | 55 segundos | 75 segundos |
+
+O Gemini continua com raciocínio alto. A geração automática do B.O. passa por uma análise inicial e por uma revisão penal independente que examina o catálogo completo da cidade/grupo ativo. Por isso, o tempo total pode aumentar: a revisão tem como objetivo recuperar artigos omitidos e remover enquadramentos sem suporte nos fatos.
 
 ## Variáveis recomendadas no Render
 
 | Key | Value |
 |---|---|
-| `GEMINI_TIMEOUT_SECONDS` | `8` |
-| `GEMINI_TOTAL_TIMEOUT_SECONDS` | `16` |
-| `CLOUDFLARE_AI_TIMEOUT_SECONDS` | `22` |
+| `GEMINI_TIMEOUT_SECONDS` | `40` |
+| `GEMINI_TOTAL_TIMEOUT_SECONDS` | `90` |
+| `CLOUDFLARE_AI_TIMEOUT_SECONDS` | `55` |
 | `CLOUDFLARE_AI_MODEL` | `@cf/zai-org/glm-4.7-flash` |
 
-Mantenha também `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
+Mantenha também `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`, conforme os provedores que já usa.
 
-## Validação feita
+## Validação
 
-- Compilação sintática de todos os arquivos Python do backend.
-- Simulação da chamada Cloudflare com resposta de teste para verificar os parâmetros de baixa latência e JSON Mode.
-- Simulação da chamada de histórico para verificar o limite de saída reduzido.
-
-Não foi feita inferência real, porque esta execução não tem acesso às credenciais privadas do Render/Cloudflare. A velocidade real deve ser confirmada após o deploy.
+A sintaxe do backend deve ser conferida com `python -m compileall backend`. Uma inferência real e a conexão ao banco precisam ser testadas após o deploy, usando as credenciais configuradas no Render.

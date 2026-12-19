@@ -4,10 +4,11 @@
 
 ### Análise dos artigos penais
 - A IA recebe exclusivamente o código penal do grupo/cidade selecionado na tela de geração do B.O.
-- As instruções agora exigem comparar o fato com o número, o nome e os detalhes/requisitos de cada artigo, respeitar limites de quantidade e valor, diferenciar crimes parecidos e justificar cada enquadramento com um fato concreto.
-- O modelo trabalha com nível de raciocínio alto e mais tempo disponível: `GEMINI_TOTAL_TIMEOUT_SECONDS` tem padrão de 55 segundos (limitado a 50–60) e cada tentativa Gemini tem padrão de 25 segundos (limitado a 18–30). Os limites continuam existindo para evitar que uma requisição fique presa indefinidamente.
-- O servidor valida novamente os códigos devolvidos e descarta qualquer artigo que não exista no grupo ativo.
-- Regras específicas de Pirituba continuam isoladas desse grupo: furto de caixa eletrônico usa Art. 155§2; dinheiro sujo/QSJ de até R$ 50.000,00 inclui Art. 21. Um valor acima do limite remove o Art. 21. Essas regras não são aplicadas a outras cidades.
+- A primeira análise extrai os fatos e sugere enquadramentos. Depois, uma segunda análise independente revisa o catálogo penal inteiro, artigo por artigo; ela pode recuperar um artigo correto que a primeira análise tenha deixado passar.
+- A revisão compara nome e requisitos/detalhes de cada artigo, respeita limites de quantidade e valor, diferencia crimes parecidos e exige justificativa baseada em fato explícito.
+- O servidor valida novamente os códigos e só mantém artigos existentes no grupo ativo. A regra de Pirituba para Art. 21 também é validada no backend: exige menção expressa a QSJ/dinheiro sujo e valor informado de até R$ 50.000,00. Sem valor ou acima do limite, o Art. 21 é removido mesmo que a IA o sugira.
+- Regras específicas de Pirituba continuam isoladas desse grupo: furto de caixa eletrônico usa Art. 155§2; dinheiro sujo/QSJ dentro do limite inclui Art. 21. Essas regras não são aplicadas a outras cidades.
+- O Gemini trabalha com raciocínio alto e mais tempo: padrão mínimo de 40 segundos por tentativa e até 90 segundos pela cadeia de modelos em cada etapa, mesmo que variáveis antigas do Render estejam abaixo desses valores. Como o preenchimento e a revisão penal são etapas separadas, a geração pode demorar mais, priorizando a conferência dos artigos.
 
 ### Histórico da ocorrência
 - O texto foi ajustado para linguagem direta e natural, em 2 ou 3 parágrafos curtos, seguindo o modelo fornecido.
