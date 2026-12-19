@@ -141,7 +141,7 @@ export default function Historico() {
 
   return (
     <div className="space-y-6">
-      <section className="page-hero dashboard-hero animate-rise">
+      <section className="page-hero page-hero-with-image dashboard-hero animate-rise">
         <div className="page-hero-main">
           <div className="page-hero-eyebrow"><span className="page-hero-dot" /> ADMINISTRAÇÃO <span className="page-hero-eyebrow-divider">/</span> DOCUMENTOS</div>
           <h1 className="page-hero-title">Histórico <span>de B.O.s</span></h1>

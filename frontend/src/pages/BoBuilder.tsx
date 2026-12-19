@@ -334,7 +334,7 @@ export default function BoBuilder() {
   return (
     <div className="bo-builder-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="bo-form-column lg:col-span-7 space-y-6">
-        <section className="page-hero animate-rise">
+        <section className="page-hero page-hero-with-image animate-rise">
           <div className="page-hero-main">
             <div className="page-hero-eyebrow"><span className="page-hero-dot" /> PM · PC · GCM <span className="page-hero-eyebrow-divider">/</span> REGISTRO OPERACIONAL</div>
             <h1 className="page-hero-title">Novo boletim <span>de ocorrência</span></h1>

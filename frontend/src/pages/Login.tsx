@@ -50,8 +50,18 @@ export default function Login() {
   };
 
   return (
-    <div className="login-screen min-h-screen grid place-items-center px-4 py-10">
-      <div className="login-card w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur-xl p-8 space-y-5 shadow-2xl shadow-blue-950/50 animate-rise">
+    <div className="login-screen min-h-screen flex items-center justify-center px-4 py-8">
+      <div className="login-layout">
+        <section className="login-visual" aria-label="Apresentação do sistema BO Polícia">
+          <img src="/images/patrol-hero.webp" alt="Viatura policial em patrulhamento noturno em uma avenida urbana" />
+          <div className="login-visual-content">
+            <p className="login-visual-eyebrow"><span /> CENTRAL DE OPERAÇÕES · ACESSO RESTRITO</p>
+            <h2>Registro preciso. <span>Operação organizada.</span></h2>
+            <p className="login-visual-description">Uma plataforma de apoio para organizar equipes, ocorrências e documentos operacionais.</p>
+            <div className="login-visual-footer"><span>BO POLÍCIA</span><span>AMBIENTE CONTROLADO</span></div>
+          </div>
+        </section>
+        <div className="login-card w-full rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur-xl p-8 space-y-5 shadow-2xl shadow-blue-950/50 animate-rise">
         <div className="login-brand flex items-center gap-3">
           <div className="brand-mark size-12 rounded-xl bg-gradient-to-br from-blue-600 to-blue-900 grid place-items-center ring-1 ring-amber-500/40">
             <Shield className="size-6 text-amber-300" />
@@ -131,6 +141,7 @@ export default function Login() {
             </Button>
           </form>
         )}
+        </div>
       </div>
     </div>
   );

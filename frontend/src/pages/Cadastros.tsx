@@ -339,7 +339,7 @@ export default function Cadastros() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="site-page-banner">
         <p className="text-xs uppercase tracking-[0.25em] text-amber-400 font-semibold">Registros táticos</p>
         <h1 className="font-heading font-black uppercase tracking-tight text-4xl md:text-5xl mt-1">Cadastros</h1>
         <p className="text-slate-400 mt-2">Escolha uma categoria e depois o cadastro que deseja administrar. A cidade ativa é selecionada no cabeçalho.</p>

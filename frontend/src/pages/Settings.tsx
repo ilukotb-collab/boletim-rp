@@ -249,7 +249,7 @@ export default function Settings() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="site-page-banner">
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-400">Administração do sistema</p>
         <h1 className="mt-1 font-heading text-4xl font-black uppercase tracking-tight md:text-5xl">Settings</h1>
         <p className="mt-2 text-slate-400">Gerencie códigos penais por cidade, usuários e registros administrativos.</p>
