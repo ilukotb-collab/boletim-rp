@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, LogOut, MapPin, Settings as SettingsIcon, Shield, UserCircle } from "lucide-react";
+import { Activity, FileText, History, KeyRound, LayoutDashboard, LogOut, MapPin, Settings as SettingsIcon, Shield, UserCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -83,7 +83,13 @@ export default function AppShell() {
   }
 
   const links = [
+    ...(me.data.role === "admin" ? [
+      { to: "/dashboard", label: "Painel", testid: "nav-dashboard-link" },
+    ] : []),
     { to: "/", label: "Gerar B.O", testid: "nav-bo-link" },
+    ...(me.data.role === "admin" ? [
+      { to: "/historico", label: "Histórico", testid: "nav-historico-link" },
+    ] : []),
     { to: "/cadastros", label: "Cadastros", testid: "nav-cadastros-link" },
     ...(me.data.role === "admin" ? [
       { to: "/settings", label: "Settings", testid: "nav-settings-link" },
@@ -119,6 +125,10 @@ export default function AppShell() {
                     )
                   }
                 >
+                  {l.to === "/dashboard" && <LayoutDashboard className="mr-1 inline size-4" />}
+                  {l.to === "/" && <FileText className="mr-1 inline size-4" />}
+                  {l.to === "/historico" && <History className="mr-1 inline size-4" />}
+                  {l.to === "/cadastros" && <Activity className="mr-1 inline size-4" />}
                   {l.to === "/settings" && <SettingsIcon className="mr-1 inline size-4" />}
                   <span className={l.to === "/settings" ? "hidden sm:inline" : ""}>{l.label}</span>
                 </NavLink>

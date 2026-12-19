@@ -257,7 +257,14 @@ export default function BoBuilder() {
 
   const registrarLogBo = async (origem: "copiado" | "baixado") => {
     try {
-      await apiPost("/bo/registrar", { texto: boText, origem });
+      await apiPost("/bo/registrar", {
+        texto: boText,
+        origem,
+        cidade_id: activePenalGroupId,
+        tipo_ocorrencia: tipo?.nome ?? "",
+        guarnicao: g?.nome ?? "",
+        viatura: vtr?.prefixo ?? "",
+      });
     } catch (e) {
       toast.error(`O B.O foi ${origem}, mas não foi possível registrar o autor no log: ${errorMessage(e)}`);
     }

@@ -1,15 +1,17 @@
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from pymongo import UpdateOne
 from google import genai
 from google.genai import types
 import httpx
@@ -147,6 +149,7 @@ async def _write_audit(
     record_id: str,
     record_label: str,
     details: dict | None = None,
+    metadata: dict | None = None,
 ) -> None:
     await db.audit_logs.insert_one({
         "id": uuid.uuid4().hex,
@@ -158,6 +161,7 @@ async def _write_audit(
         "actor_name": user.get("nome") or user.get("username") or "Usuário",
         "actor_username": user.get("username", ""),
         "details": details or {},
+        **(metadata or {}),
         "created_at": datetime.now(timezone.utc),
     })
 
@@ -262,18 +266,244 @@ async def obter_log(log_id: str, _: dict = Depends(require_admin)):
     return record
 
 
+# ---- Painel administrativo e histórico consolidado de B.O. ----
+_LEGACY_BO_MIGRATION_LOCK = asyncio.Lock()
+
+
+def _bo_record_id(cidade_id: str, texto: str) -> str:
+    """Identificador estável para reunir cópias/downloads do mesmo boletim."""
+    payload = f"{cidade_id}\0{texto}".encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _bo_title(texto: str) -> str:
+    return next((line.strip() for line in texto.splitlines() if line.strip()), "B.O")[:160]
+
+
+def _as_utc(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.now(timezone.utc)
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+async def _migrate_legacy_bo_logs() -> None:
+    """Consolida registros antigos de cópia/download sem duplicar um mesmo B.O."""
+    if await db.system_migrations.find_one({"id": "boletins_from_audit_v1"}, {"_id": 1}):
+        return
+    async with _LEGACY_BO_MIGRATION_LOCK:
+        if await db.system_migrations.find_one({"id": "boletins_from_audit_v1"}, {"_id": 1}):
+            return
+        # A chave única torna a consolidação idempotente mesmo se mais de uma
+        # requisição administrativa abrir o painel no primeiro acesso.
+        await db.boletins.create_index([("id", 1)], unique=True, name="id")
+        cursor = db.audit_logs.find(
+            {"event_type": "bo_gerado", "details.texto": {"$type": "string"}},
+            {"_id": 0, "id": 1, "record_label": 1, "actor_id": 1, "actor_name": 1,
+             "actor_username": 1, "created_at": 1, "details": 1, "cidade_id": 1, "cidade_nome": 1},
+        ).sort("created_at", 1).batch_size(200)
+        migrated = 0
+        batch: list[UpdateOne] = []
+        async for log in cursor:
+            details = log.get("details") or {}
+            texto = details.get("texto")
+            if not isinstance(texto, str) or not texto.strip():
+                continue
+            cidade_id = str(log.get("cidade_id") or "")
+            created_at = _as_utc(log.get("created_at"))
+            origem = details.get("origem") if details.get("origem") in ("copiado", "baixado") else "copiado"
+            record_id = _bo_record_id(cidade_id, texto)
+            legacy_doc = {
+                "id": record_id,
+                "cidade_id": cidade_id,
+                "cidade_nome": str(log.get("cidade_nome") or "Cidade não identificada"),
+                "titulo": str(log.get("record_label") or _bo_title(texto))[:160],
+                "tipo_ocorrencia": "",
+                "guarnicao": "",
+                "viatura": "",
+                "texto": texto,
+                "autor_id": str(log.get("actor_id") or ""),
+                "autor_nome": str(log.get("actor_name") or "Usuário"),
+                "autor_username": str(log.get("actor_username") or ""),
+                "created_at": created_at,
+                "ultima_acao_em": created_at,
+                "ultima_origem": "",
+                "origens": [],
+                "total_acoes": 0,
+                "historico_migrado": True,
+            }
+            # $setOnInsert torna a migração segura para repetir após uma interrupção.
+            batch.append(UpdateOne({"id": record_id}, {"$setOnInsert": legacy_doc}, upsert=True))
+            migrated += 1
+            if len(batch) >= 200:
+                await db.boletins.bulk_write(batch, ordered=True)
+                batch.clear()
+        if batch:
+            await db.boletins.bulk_write(batch, ordered=True)
+        await db.system_migrations.update_one(
+            {"id": "boletins_from_audit_v1"},
+            {"$set": {"completed_at": datetime.now(timezone.utc), "processed_actions": migrated}},
+            upsert=True,
+        )
+
+
+@router.get("/dashboard/resumo")
+async def dashboard_resumo(
+    cidade_id: str = Query(default="", max_length=80),
+    _: dict = Depends(require_admin),
+):
+    await _migrate_legacy_bo_logs()
+    tz_name = os.environ.get("APP_TZ", "America/Sao_Paulo")
+    try:
+        app_tz = ZoneInfo(tz_name)
+    except Exception:
+        app_tz = ZoneInfo("America/Sao_Paulo")
+        tz_name = "America/Sao_Paulo"
+    local_now = datetime.now(app_tz)
+    today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = (today_start - timedelta(days=6)).astimezone(timezone.utc)
+    month_start = today_start.replace(day=1).astimezone(timezone.utc)
+    today_utc = today_start.astimezone(timezone.utc)
+    city_filter = {"cidade_id": cidade_id} if cidade_id else {}
+    collection = db.boletins
+
+    total = await collection.count_documents(city_filter)
+    hoje = await collection.count_documents({**city_filter, "created_at": {"$gte": today_utc}})
+    semana = await collection.count_documents({**city_filter, "created_at": {"$gte": week_start}})
+    mes = await collection.count_documents({**city_filter, "created_at": {"$gte": month_start}})
+
+    daily_rows = await collection.aggregate([
+        {"$match": {**city_filter, "created_at": {"$gte": week_start}}},
+        {"$group": {
+            "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at", "timezone": tz_name}},
+            "total": {"$sum": 1},
+        }},
+    ]).to_list(14)
+    daily_map = {row["_id"]: row["total"] for row in daily_rows}
+    serie = []
+    for offset in range(6, -1, -1):
+        day = (today_start - timedelta(days=offset)).date().isoformat()
+        serie.append({"data": day, "total": int(daily_map.get(day, 0))})
+
+    occurrence_types = await collection.aggregate([
+        {"$match": {**city_filter, "created_at": {"$gte": month_start}, "tipo_ocorrencia": {"$exists": True, "$nin": ["", None]}}},
+        {"$group": {"_id": "$tipo_ocorrencia", "total": {"$sum": 1}}},
+        {"$sort": {"total": -1, "_id": 1}},
+        {"$limit": 5},
+    ]).to_list(5)
+
+    users = await collection.aggregate([
+        {"$match": {**city_filter, "created_at": {"$gte": month_start}}},
+        {"$group": {"_id": {"id": "$autor_id", "nome": "$autor_nome"}, "total": {"$sum": 1}}},
+        {"$sort": {"total": -1, "_id.nome": 1}},
+        {"$limit": 5},
+    ]).to_list(5)
+    recentes = await collection.find(
+        city_filter,
+        {"_id": 0, "texto": 0},
+    ).sort("created_at", -1).to_list(8)
+
+    return {
+        "total": total,
+        "hoje": hoje,
+        "ultimos_7_dias": semana,
+        "mes": mes,
+        "serie_7_dias": serie,
+        "principais_usuarios": [
+            {"id": str(row.get("_id", {}).get("id") or ""),
+             "nome": str(row.get("_id", {}).get("nome") or "Usuário"),
+             "total": int(row.get("total", 0))}
+            for row in users
+        ],
+        "principais_ocorrencias": [
+            {"tipo": str(row.get("_id") or "Não informado"), "total": int(row.get("total", 0))}
+            for row in occurrence_types
+        ],
+        "recentes": recentes,
+        "cidade_id": cidade_id,
+        "atualizado_em": datetime.now(timezone.utc),
+    }
+
+
+@router.get("/bo/historico")
+async def listar_historico_bo(
+    q: str = Query(default="", max_length=120),
+    cidade_id: str = Query(default="", max_length=80),
+    limite: int = Query(default=25, ge=1, le=100),
+    pagina: int = Query(default=1, ge=1, le=100000),
+    _: dict = Depends(require_admin),
+):
+    await _migrate_legacy_bo_logs()
+    criteria: dict = {"cidade_id": cidade_id} if cidade_id else {}
+    termo = q.strip()
+    if termo:
+        pattern = re.escape(termo)
+        criteria["$or"] = [
+            {"titulo": {"$regex": pattern, "$options": "i"}},
+            {"autor_nome": {"$regex": pattern, "$options": "i"}},
+            {"autor_username": {"$regex": pattern, "$options": "i"}},
+            {"texto": {"$regex": pattern, "$options": "i"}},
+        ]
+    total = await db.boletins.count_documents(criteria)
+    items = await db.boletins.find(criteria, {"_id": 0, "texto": 0}).sort("created_at", -1).skip((pagina - 1) * limite).limit(limite).to_list(limite)
+    return {"items": items, "total": total, "pagina": pagina, "limite": limite}
+
+
+@router.get("/bo/historico/{bo_id}")
+async def obter_historico_bo(bo_id: str, _: dict = Depends(require_admin)):
+    await _migrate_legacy_bo_logs()
+    record = await db.boletins.find_one({"id": bo_id}, {"_id": 0})
+    if not record:
+        raise HTTPException(404, "Boletim não encontrado")
+    return record
+
+
 @router.post("/bo/registrar")
 async def registrar_bo(body: BoLogRequest, user: dict = Depends(get_current_user)):
-    titulo = next((line.strip() for line in body.texto.splitlines() if line.strip()), "B.O")[:160]
+    texto = body.texto.strip()
+    if not texto:
+        raise HTTPException(422, "O texto do B.O. está vazio.")
+    cidade_id = body.cidade_id.strip()
+    cidade_nome = ""
+    if cidade_id:
+        cidade = await _require_city_group(cidade_id)
+        cidade_nome = str(cidade.get("nome") or "")
+    titulo = _bo_title(texto)
+    now = datetime.now(timezone.utc)
+    bo_id = _bo_record_id(cidade_id, texto)
+    await db.boletins.update_one(
+        {"id": bo_id},
+        {
+            "$setOnInsert": {
+                "id": bo_id,
+                "cidade_id": cidade_id,
+                "cidade_nome": cidade_nome or "Cidade não identificada",
+                "titulo": titulo,
+                "tipo_ocorrencia": body.tipo_ocorrencia.strip(),
+                "guarnicao": body.guarnicao.strip(),
+                "viatura": body.viatura.strip(),
+                "texto": texto,
+                "autor_id": user.get("id", ""),
+                "autor_nome": user.get("nome") or user.get("username") or "Usuário",
+                "autor_username": user.get("username", ""),
+                "created_at": now,
+                "historico_migrado": False,
+            },
+            "$set": {"ultima_acao_em": now, "ultima_origem": body.origem},
+            "$inc": {"total_acoes": 1},
+            "$addToSet": {"origens": body.origem},
+        },
+        upsert=True,
+    )
     await _write_audit(
         user,
         "bo_gerado",
         "boletins",
-        uuid.uuid4().hex,
+        bo_id,
         titulo,
-        {"texto": body.texto, "origem": body.origem},
+        {"texto": texto, "origem": body.origem},
+        {"cidade_id": cidade_id, "cidade_nome": cidade_nome},
     )
-    return {"ok": True}
+    return {"ok": True, "bo_id": bo_id}
 
 
 # ---- IA ----

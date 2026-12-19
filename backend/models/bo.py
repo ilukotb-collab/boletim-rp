@@ -173,6 +173,10 @@ class PreencherRequest(BaseModel):
 class BoLogRequest(BaseModel):
     texto: str = Field(min_length=1, max_length=50000)
     origem: Literal["copiado", "baixado"] = "copiado"
+    cidade_id: str = Field(default="", max_length=80)
+    tipo_ocorrencia: str = Field(default="", max_length=120)
+    guarnicao: str = Field(default="", max_length=120)
+    viatura: str = Field(default="", max_length=60)
 
 
 class MaterialQtd(BaseModel):

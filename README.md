@@ -203,3 +203,7 @@ No preenchimento automático do B.O, quando a primeira análise sugere artigos, 
 ## Cadastros compartilhados e por cidade
 
 As telas de Cadastros e geração de B.O usam a mesma cidade ativa selecionada em Settings → Código Penal. Viaturas, policiais, suspeitos, veículos e a organização dos policiais são exclusivos da cidade; guarnições, situações de veículo, tipos de ocorrência, materiais, grupos de materiais e patentes/classes/cargos são compartilhados. A migração de dados antigos associa registros sem cidade à Pirituba automaticamente. Consulte `CADASTROS_POR_CIDADE.md` para detalhes.
+
+## Painel administrativo e histórico de B.O.s
+
+A versão inclui um painel para administradores com indicadores consolidados por cidade, produção diária, atividade por usuário e tipos de ocorrência, além de uma tela pesquisável para consultar e recuperar boletins já copiados ou baixados. Consulte `PAINEL_ADMINISTRATIVO_E_HISTORICO.md` para as regras de consolidação e publicação.
