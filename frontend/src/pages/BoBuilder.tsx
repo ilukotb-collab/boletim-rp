@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, Copy, Download, Eraser, FileText, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
@@ -39,6 +39,15 @@ function Field({ label, children, className }: { label: string; children: ReactN
 }
 
 function FiveMPreview({ text }: { text: string }) {
+  // Copiar uma seleção visual normalmente coloca também o HTML/CSS do documento
+  // na área de transferência. Para o FiveM, envie somente texto puro.
+  const copiarSelecaoComoTextoPuro = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    const selectedText = window.getSelection()?.toString();
+    if (!selectedText) return;
+    event.preventDefault();
+    event.clipboardData.clearData();
+    event.clipboardData.setData("text/plain", selectedText);
+  };
   const sectionTitles = new Set([
     "LOCAL DOS FATOS:",
     "NATUREZA DA OCORRÊNCIA:",
@@ -52,6 +61,7 @@ function FiveMPreview({ text }: { text: string }) {
   return (
     <div
       data-testid="bo-preview"
+      onCopy={copiarSelecaoComoTextoPuro}
       className="bo-fivem-document max-h-[calc(100vh-9rem)] overflow-y-auto rounded-xl border shadow-2xl"
     >
       {text.split("\n").map((line, index) => {
@@ -312,13 +322,17 @@ export default function BoBuilder() {
 
   const copiar = async () => {
     try {
+      // FiveM recebe somente texto puro. A prévia estilizada nunca é copiada como HTML.
+      const textoParaCopiar = formato === "fivem"
+        ? boText.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n")
+        : boText;
       try {
         if (!navigator.clipboard?.writeText) throw new Error("Clipboard API indisponível");
-        await navigator.clipboard.writeText(boText);
+        await navigator.clipboard.writeText(textoParaCopiar);
       } catch {
         // Fallback para navegadores ou contextos sem Clipboard API.
         const temporary = document.createElement("textarea");
-        temporary.value = boText;
+        temporary.value = textoParaCopiar;
         temporary.setAttribute("readonly", "");
         temporary.style.position = "fixed";
         temporary.style.left = "-9999px";
