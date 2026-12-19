@@ -59,6 +59,7 @@ export interface BoResolvido {
   artigos: Artigo[];
   incluirTotais: boolean;
   historico: string;
+  desfecho: string;
   materiais: string[];
   envolvidos: { nome: string; id: string }[];
   veiculo: { modelo: string; cor: string; placa: string; situacao: string };
@@ -84,11 +85,12 @@ const bullets = (lines: string[]) => {
   return l.length ? l.map((x) => `• ${x}`).join("\n") : "• ";
 };
 
-export type BoFormato = "discord" | "texto";
+export type BoFormato = "discord" | "texto" | "fivem";
 
 export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
   const dc = formato === "discord";
-  const b = (label: string, v: string) => (dc ? `**${label}** ${v}` : `${label} ${v}`);
+  const boldLabels = dc || formato === "fivem";
+  const b = (label: string, v: string) => (boldLabels ? `**${label}** ${v}` : `${label} ${v}`);
   const t = totais(r.artigos);
   const natureza = r.artigos.length
     ? r.artigos.map((a) => (dc ? `• **${formatArt(a.art)} —** ${a.crime}` : `• ${formatArt(a.art)} — ${a.crime}`)).join("\n") +
@@ -109,6 +111,62 @@ export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
     b("Encarregado(a):", r.equipe.encarregado), b("R2:", r.equipe.r2), b("3° Auxiliar:", r.equipe.aux3),
     b("4° Auxiliar:", r.equipe.aux4), b("5° Auxiliar:", r.equipe.aux5),
   ].join("\n");
+
+  // O formato FiveM usa os títulos e os campos em Markdown, conforme o modelo solicitado.
+  if (formato === "fivem") {
+    const equipeFiveM = [
+      b("Encarregada:", r.equipe.encarregado),
+      b("R2:", r.equipe.r2),
+      b("3° Auxiliar:", r.equipe.aux3),
+      b("4° Auxiliar:", r.equipe.aux4),
+      b("5° Auxiliar:", r.equipe.aux5),
+    ].join("\n");
+    const envolvidosFiveM = (r.envolvidos.length ? r.envolvidos : [{ nome: "", id: "" }])
+      .map((e) => [
+        b("Nome:", e.nome),
+        b("RG:", e.id),
+        b("Situação:", r.desfecho),
+      ].join("\n"))
+      .join("\n\n");
+
+    return `# BO - ${titulo}${r.tipo ? ` - ${r.tipo.toUpperCase()}` : ""}
+
+${b("Data:", r.data)}
+${b("Hora:", r.hora)}
+
+${b("UNIDADE/PREFIXO:", unidade)}
+${equipeFiveM}
+
+---
+
+### LOCAL DOS FATOS:
+
+${bullets(r.local.split("\n"))}
+
+### NATUREZA DA OCORRÊNCIA:
+
+${natureza}
+
+### HISTÓRICO DA OCORRÊNCIA:
+
+${r.historico}
+
+### MATERIAL APREENDIDO:
+
+${bullets(r.materiais)}
+
+${SEP}
+
+### ENVOLVIDO(S):
+
+${envolvidosFiveM}
+
+${SEP}
+
+### VEÍCULO:
+
+${vei}`;
+  }
 
   if (dc) {
     return `# ${titulo} - ${r.tipo.toUpperCase()}

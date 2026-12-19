@@ -207,3 +207,7 @@ As telas de Cadastros e geração de B.O usam a mesma cidade ativa selecionada e
 ## Painel administrativo e histórico de B.O.s
 
 A versão inclui um painel para administradores com indicadores consolidados por cidade, produção diária, atividade por usuário e tipos de ocorrência, além de uma tela pesquisável para consultar e recuperar boletins já copiados ou baixados. Consulte `PAINEL_ADMINISTRATIVO_E_HISTORICO.md` para as regras de consolidação e publicação.
+
+## Formato de documento para FiveM
+
+A prévia do B.O. também oferece a opção **Texto para FiveM**, além de Discord e Texto simples. O formato usa os campos dinâmicos do formulário e é aplicado tanto ao copiar quanto ao baixar o arquivo `.txt`. Consulte `FORMATO_TEXTO_FIVEM.md`.

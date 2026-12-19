@@ -183,6 +183,7 @@ export default function BoBuilder() {
       data, hora,
       equipe: { encarregado: pol(form.encarregado), r2: pol(form.r2), aux3: pol(form.aux3), aux4: pol(form.aux4), aux5: pol(form.aux5) },
       local: form.local,
+      desfecho: desfecho === DESFECHO_NAO_INFORMADO ? "" : desfecho,
       artigos: selecionados,
       incluirTotais: form.incluirTotais,
       historico: form.historico,
@@ -598,7 +599,7 @@ export default function BoBuilder() {
           </div>
         </div>
         <div className="bo-preview-format inline-flex rounded-md border border-slate-800 bg-slate-950/60 p-0.5" role="tablist" aria-label="Formato do documento">
-          {(["discord", "texto"] as const).map((f) => (
+          {(["discord", "texto", "fivem"] as const).map((f) => (
             <button
               key={f}
               type="button"
@@ -606,7 +607,7 @@ export default function BoBuilder() {
               onClick={() => setFormato(f)}
               className={`bo-preview-format-option px-3 py-1 text-xs font-semibold uppercase tracking-wider rounded transition-colors duration-150 ${formato === f ? "bg-blue-600 text-white" : "text-slate-400 hover:text-slate-100"}`}
             >
-              {f === "discord" ? "Discord" : "Texto simples"}
+              {f === "discord" ? "Discord" : f === "texto" ? "Texto simples" : "Texto para FiveM"}
             </button>
           ))}
         </div>
