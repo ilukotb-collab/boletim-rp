@@ -38,30 +38,77 @@ function Field({ label, children, className }: { label: string; children: ReactN
   );
 }
 
+const FIVEM_SECTION_TITLES = new Set([
+  "LOCAL DOS FATOS:",
+  "NATUREZA DA OCORRÊNCIA:",
+  "HISTÓRICO DA OCORRÊNCIA:",
+  "MATERIAL APREENDIDO:",
+  "ENVOLVIDO(S):",
+  "VEÍCULO:",
+]);
+
+const FIVEM_FIELD_PATTERN = /^(Data:|Hora:|UNIDADE\/PREFIXO:|Encarregada:|R2:|3° Auxiliar:|4° Auxiliar:|5° Auxiliar:|Nome:|RG:|Situação:|Modelo:|Cor:|Placa:)(.*)$/;
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Texto puro mantém a hierarquia visual em campos que não aceitam rich text.
+// Os rótulos em maiúsculas destacam os campos sem depender de cor ou negrito.
+function fiveMPlainText(text: string) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/^(Data|Hora|Encarregada|R2|3° Auxiliar|4° Auxiliar|5° Auxiliar|Nome|RG|Situação|Modelo|Cor|Placa):/gim, (label) => label.toLocaleUpperCase("pt-BR"));
+}
+
+// O clipboard recebe dois formatos: HTML com negrito e sem fundo, e texto puro
+// como alternativa para campos do FiveM que não aceitam conteúdo formatado.
+function buildFiveMClipboardHtml(text: string) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const content = lines.map((line) => {
+    const safeLine = escapeHtml(line);
+    if (!line.trim()) return '<div style="height:7px;line-height:7px;background:transparent;">&nbsp;</div>';
+    if (/^[━─]{8,}$/.test(line.trim())) {
+      return '<hr style="border:0;border-top:1px solid #8b9bb0;margin:22px 0 25px;background:transparent;" />';
+    }
+    if (line.startsWith("BO - ")) {
+      return `<h2 style="margin:0 0 20px;font-family:Arial,sans-serif;font-size:23px;line-height:1.25;font-weight:700;color:#ffffff;background:transparent;">${safeLine}</h2>`;
+    }
+    if (FIVEM_SECTION_TITLES.has(line.trim())) {
+      return `<h3 style="margin:23px 0 8px;font-family:Arial,sans-serif;font-size:14px;line-height:1.4;font-weight:700;color:#ffffff;background:transparent;">${safeLine}</h3>`;
+    }
+    const field = line.match(FIVEM_FIELD_PATTERN);
+    if (field) {
+      return `<p style="margin:0;min-height:21px;font-family:Arial,sans-serif;font-size:13px;line-height:1.55;color:#f4f7fc;background:transparent;"><strong style="font-weight:700;color:#ffffff;background:transparent;">${escapeHtml(field[1])}</strong>${escapeHtml(field[2])}</p>`;
+    }
+    const isBullet = line.startsWith("•");
+    return `<p style="margin:0;padding-left:${isBullet ? "1px" : "0"};font-family:Arial,sans-serif;font-size:13px;line-height:1.55;color:#f4f7fc;white-space:pre-wrap;overflow-wrap:anywhere;background:transparent;">${safeLine}</p>`;
+  }).join("");
+
+  return `<html><body><div style="margin:0;padding:0;background:transparent;background-color:transparent;color:#f4f7fc;font-family:Arial,sans-serif;font-size:13px;line-height:1.55;">${content}</div></body></html>`;
+}
+
 function FiveMPreview({ text }: { text: string }) {
-  // Copiar uma seleção visual normalmente coloca também o HTML/CSS do documento
-  // na área de transferência. Para o FiveM, envie somente texto puro.
-  const copiarSelecaoComoTextoPuro = (event: ReactClipboardEvent<HTMLDivElement>) => {
+  // Ctrl+C envia HTML sem cor de fundo e uma alternativa de texto puro.
+  const copiarSelecaoComoTextoFormatado = (event: ReactClipboardEvent<HTMLDivElement>) => {
     const selectedText = window.getSelection()?.toString();
     if (!selectedText) return;
     event.preventDefault();
     event.clipboardData.clearData();
-    event.clipboardData.setData("text/plain", selectedText);
+    event.clipboardData.setData("text/plain", fiveMPlainText(selectedText));
+    event.clipboardData.setData("text/html", buildFiveMClipboardHtml(selectedText));
   };
-  const sectionTitles = new Set([
-    "LOCAL DOS FATOS:",
-    "NATUREZA DA OCORRÊNCIA:",
-    "HISTÓRICO DA OCORRÊNCIA:",
-    "MATERIAL APREENDIDO:",
-    "ENVOLVIDO(S):",
-    "VEÍCULO:",
-  ]);
-  const fieldPattern = /^(Data:|Hora:|UNIDADE\/PREFIXO:|Encarregada:|R2:|3° Auxiliar:|4° Auxiliar:|5° Auxiliar:|Nome:|RG:|Situação:|Modelo:|Cor:|Placa:)(.*)$/;
 
   return (
     <div
       data-testid="bo-preview"
-      onCopy={copiarSelecaoComoTextoPuro}
+      onCopy={copiarSelecaoComoTextoFormatado}
       className="bo-fivem-document max-h-[calc(100vh-9rem)] overflow-y-auto rounded-xl border shadow-2xl"
     >
       {text.split("\n").map((line, index) => {
@@ -69,9 +116,9 @@ function FiveMPreview({ text }: { text: string }) {
         if (!line.trim()) return <div key={key} className="bo-fivem-spacer" aria-hidden="true" />;
         if (/^[━─]{8,}$/.test(line.trim())) return <hr key={key} className="bo-fivem-divider" />;
         if (line.startsWith("BO - ")) return <h2 key={key} className="bo-fivem-title">{line}</h2>;
-        if (sectionTitles.has(line.trim())) return <h3 key={key} className="bo-fivem-section-title">{line}</h3>;
+        if (FIVEM_SECTION_TITLES.has(line.trim())) return <h3 key={key} className="bo-fivem-section-title">{line}</h3>;
 
-        const field = line.match(fieldPattern);
+        const field = line.match(FIVEM_FIELD_PATTERN);
         if (field) {
           return (
             <p key={key} className="bo-fivem-field">
@@ -322,15 +369,35 @@ export default function BoBuilder() {
 
   const copiar = async () => {
     try {
-      // FiveM recebe somente texto puro. A prévia estilizada nunca é copiada como HTML.
-      const textoParaCopiar = formato === "fivem"
-        ? boText.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n")
-        : boText;
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error("Clipboard API indisponível");
-        await navigator.clipboard.writeText(textoParaCopiar);
-      } catch {
-        // Fallback para navegadores ou contextos sem Clipboard API.
+      const isFiveM = formato === "fivem";
+      const textoParaCopiar = isFiveM ? fiveMPlainText(boText) : boText;
+      let copied = false;
+
+      // Quando suportado, grava HTML rico sem fundo + texto puro de compatibilidade.
+      // Editores ricos recebem negrito; campos de jogo comuns recebem texto limpo.
+      if (isFiveM && navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+        try {
+          const clipboardItem = new ClipboardItem({
+            "text/plain": new Blob([textoParaCopiar], { type: "text/plain" }),
+            "text/html": new Blob([buildFiveMClipboardHtml(boText)], { type: "text/html" }),
+          });
+          await navigator.clipboard.write([clipboardItem]);
+          copied = true;
+        } catch {
+          // Alguns navegadores ou destinos não aceitam o formato HTML no clipboard.
+        }
+      }
+
+      if (!copied && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(textoParaCopiar);
+          copied = true;
+        } catch {
+          // Continua para o fallback legado abaixo.
+        }
+      }
+
+      if (!copied) {
         const temporary = document.createElement("textarea");
         temporary.value = textoParaCopiar;
         temporary.setAttribute("readonly", "");
@@ -338,10 +405,11 @@ export default function BoBuilder() {
         temporary.style.left = "-9999px";
         document.body.appendChild(temporary);
         temporary.select();
-        const copied = document.execCommand("copy");
+        copied = document.execCommand("copy");
         temporary.remove();
-        if (!copied) throw new Error("O navegador recusou a cópia");
       }
+
+      if (!copied) throw new Error("O navegador recusou a cópia");
       toast.success("B.O copiado para a área de transferência!");
       await registrarLogBo("copiado");
     } catch {
