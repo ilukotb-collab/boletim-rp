@@ -89,7 +89,8 @@ export type BoFormato = "discord" | "texto" | "fivem";
 
 export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
   const dc = formato === "discord";
-  const boldLabels = dc || formato === "fivem";
+  // Discord usa marcadores Markdown; FiveM exporta texto limpo e recebe prévia visual própria.
+  const boldLabels = dc;
   const b = (label: string, v: string) => (boldLabels ? `**${label}** ${v}` : `${label} ${v}`);
   const t = totais(r.artigos);
   const natureza = r.artigos.length
@@ -112,7 +113,8 @@ export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
     b("4° Auxiliar:", r.equipe.aux4), b("5° Auxiliar:", r.equipe.aux5),
   ].join("\n");
 
-  // O formato FiveM usa os títulos e os campos em Markdown, conforme o modelo solicitado.
+  // FiveM recebe texto limpo: sem #, ** ou ##. A prévia web aplica o visual azul
+  // separadamente, enquanto copiar/baixar entrega um texto pronto para colar.
   if (formato === "fivem") {
     const equipeFiveM = [
       b("Encarregada:", r.equipe.encarregado),
@@ -129,7 +131,7 @@ export function buildBo(r: BoResolvido, formato: BoFormato = "texto"): string {
       ].join("\n"))
       .join("\n\n");
 
-    return `# BO - ${titulo}${r.tipo ? ` - ${r.tipo.toUpperCase()}` : ""}
+    return `BO - ${titulo}${r.tipo ? ` - ${r.tipo.toUpperCase()}` : ""}
 
 ${b("Data:", r.data)}
 ${b("Hora:", r.hora)}
@@ -137,33 +139,33 @@ ${b("Hora:", r.hora)}
 ${b("UNIDADE/PREFIXO:", unidade)}
 ${equipeFiveM}
 
----
+${SEP}
 
-### LOCAL DOS FATOS:
+LOCAL DOS FATOS:
 
 ${bullets(r.local.split("\n"))}
 
-### NATUREZA DA OCORRÊNCIA:
+NATUREZA DA OCORRÊNCIA:
 
 ${natureza}
 
-### HISTÓRICO DA OCORRÊNCIA:
+HISTÓRICO DA OCORRÊNCIA:
 
 ${r.historico}
 
-### MATERIAL APREENDIDO:
+MATERIAL APREENDIDO:
 
 ${bullets(r.materiais)}
 
 ${SEP}
 
-### ENVOLVIDO(S):
+ENVOLVIDO(S):
 
 ${envolvidosFiveM}
 
 ${SEP}
 
-### VEÍCULO:
+VEÍCULO:
 
 ${vei}`;
   }

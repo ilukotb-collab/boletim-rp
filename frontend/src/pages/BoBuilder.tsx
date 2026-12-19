@@ -38,6 +38,44 @@ function Field({ label, children, className }: { label: string; children: ReactN
   );
 }
 
+function FiveMPreview({ text }: { text: string }) {
+  const sectionTitles = new Set([
+    "LOCAL DOS FATOS:",
+    "NATUREZA DA OCORRÊNCIA:",
+    "HISTÓRICO DA OCORRÊNCIA:",
+    "MATERIAL APREENDIDO:",
+    "ENVOLVIDO(S):",
+    "VEÍCULO:",
+  ]);
+  const fieldPattern = /^(Data:|Hora:|UNIDADE\/PREFIXO:|Encarregada:|R2:|3° Auxiliar:|4° Auxiliar:|5° Auxiliar:|Nome:|RG:|Situação:|Modelo:|Cor:|Placa:)(.*)$/;
+
+  return (
+    <div
+      data-testid="bo-preview"
+      className="bo-fivem-document max-h-[calc(100vh-9rem)] overflow-y-auto rounded-xl border shadow-2xl"
+    >
+      {text.split("\n").map((line, index) => {
+        const key = `${index}-${line}`;
+        if (!line.trim()) return <div key={key} className="bo-fivem-spacer" aria-hidden="true" />;
+        if (/^[━─]{8,}$/.test(line.trim())) return <hr key={key} className="bo-fivem-divider" />;
+        if (line.startsWith("BO - ")) return <h2 key={key} className="bo-fivem-title">{line}</h2>;
+        if (sectionTitles.has(line.trim())) return <h3 key={key} className="bo-fivem-section-title">{line}</h3>;
+
+        const field = line.match(fieldPattern);
+        if (field) {
+          return (
+            <p key={key} className="bo-fivem-field">
+              <strong>{field[1]}</strong>{field[2]}
+            </p>
+          );
+        }
+        if (line.startsWith("•")) return <p key={key} className="bo-fivem-bullet">{line}</p>;
+        return <p key={key} className="bo-fivem-paragraph">{line}</p>;
+      })}
+    </div>
+  );
+}
+
 const DESFECHO_NAO_INFORMADO = "Não informado";
 
 const DESFECHOS = [
@@ -611,12 +649,16 @@ export default function BoBuilder() {
             </button>
           ))}
         </div>
-        <pre
-          data-testid="bo-preview"
-          className="bo-preview-terminal bg-terminal border border-slate-800 rounded-xl p-5 font-mono text-[13px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words max-h-[calc(100vh-9rem)] overflow-y-auto shadow-2xl shadow-blue-950/40"
-        >
-          {boText}
-        </pre>
+        {formato === "fivem" ? (
+          <FiveMPreview text={boText} />
+        ) : (
+          <pre
+            data-testid="bo-preview"
+            className="bo-preview-terminal bg-terminal border border-slate-800 rounded-xl p-5 font-mono text-[13px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words max-h-[calc(100vh-9rem)] overflow-y-auto shadow-2xl shadow-blue-950/40"
+          >
+            {boText}
+          </pre>
+        )}
       </aside>
     </div>
   );

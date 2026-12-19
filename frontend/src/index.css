@@ -381,6 +381,55 @@
 }
 .bo-preview-terminal::selection { background: rgba(237,189,104,.3); }
 
+/* Prévia Texto para FiveM: aparência de documento azul da referência enviada. */
+.bo-fivem-document {
+  min-height: 380px;
+  padding: 18px 16px 22px;
+  border-color: rgba(151,184,222,.24) !important;
+  background: #1d4476;
+  color: #f4f7fc;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: 0;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 10px 25px rgba(0,0,0,.18);
+}
+.bo-fivem-title {
+  margin: 0 0 20px;
+  color: #fff;
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.bo-fivem-spacer { height: 7px; }
+.bo-fivem-field { min-height: 21px; margin: 0; overflow-wrap: anywhere; }
+.bo-fivem-field strong { font-weight: 700; }
+.bo-fivem-section-title {
+  margin: 23px 0 8px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.bo-fivem-divider {
+  height: 0;
+  margin: 22px 0 25px;
+  border: 0;
+  border-top: 1px solid rgba(220,234,250,.25);
+}
+.bo-fivem-bullet, .bo-fivem-paragraph {
+  margin: 0;
+  color: #f4f7fc;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bo-fivem-bullet { padding-left: 1px; }
+@media (max-width: 640px) {
+  .bo-fivem-document { min-height: 320px; padding: 15px 13px 18px; font-size: 12px; }
+  .bo-fivem-title { font-size: 21px; }
+  .bo-fivem-section-title { margin-top: 20px; }
+}
+
 button, a, input, textarea, [role="checkbox"], [role="combobox"] { -webkit-tap-highlight-color: transparent; }
 [data-slot="button"] { border-radius: 9px; font-weight: 650; }
 [data-slot="button"].bg-primary { box-shadow: 0 5px 16px rgba(35,100,191,.18); }
