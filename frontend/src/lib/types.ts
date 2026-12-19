@@ -68,6 +68,12 @@ export interface MaterialQtd {
   qtd: string;
 }
 
+export interface ArtigoJustificativa {
+  art: string;
+  crime: string;
+  justificativa: string;
+}
+
 export interface PreencherResponse {
   guarnicao_id: string;
   viatura_id: string;
@@ -83,6 +89,8 @@ export interface PreencherResponse {
   veiculo_situacao_id: string;
   materiais: MaterialQtd[];
   artigos: string[];
+  artigos_justificativas: ArtigoJustificativa[];
+  revisao_penal: "revisada" | "sem_artigos" | "indisponivel";
   flags: Flags;
   tipo_veiculo: string;
   desfecho: string;

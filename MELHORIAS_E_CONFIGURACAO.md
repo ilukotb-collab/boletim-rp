@@ -30,3 +30,16 @@
 - A aprovação sempre cria o usuário como `policial`, sem permitir que o solicitante escolha o perfil administrador.
 - A listagem e a aprovação/rejeição de solicitações exigem sessão de administrador.
 - As solicitações são guardadas na coleção MongoDB `registration_requests`; classificações ficam em `hierarquia_policiais`.
+
+
+## Melhorias adicionais — revisão de dezembro de 2026
+
+- O preenchimento automático agora faz uma segunda etapa de revisão dos artigos propostos, usando somente o código penal cadastrado para a cidade ativa. A revisão não pode adicionar códigos novos; pode apenas manter ou rejeitar os artigos sugeridos na primeira análise.
+- A justificativa factual de cada artigo confirmado é exibida no formulário para facilitar a conferência pelo policial. Se a revisão adicional falhar, nenhum artigo é selecionado automaticamente e os demais campos do B.O continuam sendo preenchidos.
+- A aplicação deixou de manter artigos da ocorrência anterior quando uma nova análise não confirma enquadramentos, evitando que a seleção antiga contamine o novo boletim.
+- Os campos de ordem de parada, fuga, direção perigosa, colisões, capotamento, fuga a pé, resistência e disparos começam desmarcados. O desfecho começa como **Não informado**, sem presumir captura ou condução à delegacia.
+- O histórico deixou de usar um exemplo com fatos concretos fictícios que poderiam influenciar a geração. A instrução agora prioriza o relato e os campos efetivamente preenchidos.
+- A regra local de dinheiro sujo só sugere o Art. 21 quando o relato informa um valor identificável de até R$ 50.000,00; sem valor explícito, não faz a seleção automática.
+- O download TXT agora mantém o arquivo disponível até o navegador iniciar a transferência, utiliza nome de arquivo sanitizado e grava UTF-8 com BOM para preservar acentos em editores compatíveis.
+
+**Observação sobre a IA:** a segunda revisão exige uma chamada adicional ao provedor de IA quando a primeira análise sugere artigos. Isso aumenta o tempo de processamento e o consumo de cota, em troca de uma conferência mais conservadora. Os artigos continuam sujeitos à revisão humana e às regras efetivas do servidor RP.

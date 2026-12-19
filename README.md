@@ -1,9 +1,6 @@
-# farm-ts
+# BO Polícia — Gerador de B.O com IA
 
-Minimal split backend/frontend starter: **FastAPI + MongoDB** behind a
-**Vite + React 19 + TypeScript** frontend, joined by a small typed fetch layer
-over `/api`. This is a bare skeleton — no app features are implemented. Build on
-top of it.
+Sistema web para criação de boletins de ocorrência de roleplay (BOPM, BOPC e BOGCM), com preenchimento assistido por IA, código penal configurável por cidade, cadastros compartilhados, gestão de usuários e prévia do documento em tempo real. A aplicação utiliza **FastAPI + MongoDB** no backend e **Vite + React 19 + TypeScript** no frontend.
 
 ## Layout
 
@@ -199,6 +196,8 @@ local-run instructions above.
 ## IA: Gemini + contingência gratuita Cloudflare
 
 A configuração da Cloudflare Workers AI está documentada em [`CONFIGURAR_CLOUDFLARE_WORKERS_AI.md`](./CONFIGURAR_CLOUDFLARE_WORKERS_AI.md). O Gemini permanece como principal. Para ativar o fallback, adicione `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` nas variáveis privadas do Render. O fallback usa `@cf/zai-org/glm-4.7-flash` por padrão e deve permanecer no plano Workers Free para respeitar a exigência de custo zero.
+
+No preenchimento automático do B.O, quando a primeira análise sugere artigos, uma segunda chamada revisa cada enquadramento usando somente o código penal cadastrado na cidade ativa. Essa etapa pode aumentar o tempo e o consumo de cota da IA. Se a revisão falhar, o sistema não marca artigos automaticamente; o restante do B.O ainda pode ser preenchido.
 
 
 ## Cadastros compartilhados e por cidade

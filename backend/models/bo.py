@@ -180,6 +180,12 @@ class MaterialQtd(BaseModel):
     qtd: str = ""
 
 
+class ArtigoJustificativa(BaseModel):
+    art: str
+    crime: str
+    justificativa: str
+
+
 class PreencherResponse(BaseModel):
     guarnicao_id: str = ""
     viatura_id: str = ""
@@ -190,13 +196,15 @@ class PreencherResponse(BaseModel):
     aux3: str = ""
     aux4: str = ""
     aux5: str = ""
-    suspeito_ids: list[str] = []
+    suspeito_ids: list[str] = Field(default_factory=list)
     veiculo_id: str = ""
     veiculo_situacao_id: str = ""
-    materiais: list[MaterialQtd] = []
+    materiais: list[MaterialQtd] = Field(default_factory=list)
     artigos: list[str] = Field(default_factory=list)
-    flags: Flags = Flags()
+    artigos_justificativas: list[ArtigoJustificativa] = Field(default_factory=list)
+    revisao_penal: Literal["revisada", "sem_artigos", "indisponivel"] = "sem_artigos"
+    flags: Flags = Field(default_factory=Flags)
     tipo_veiculo: str = ""
     desfecho: str = ""
     historico: str = ""
-    criados: list[str] = []
+    criados: list[str] = Field(default_factory=list)

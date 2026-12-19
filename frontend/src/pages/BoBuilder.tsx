@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Download, Eraser, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import { errorMessage } from "@/lib/auth";
-import type { Agora, Artigo, CodigoPenalGrupo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
+import type { Agora, Artigo, ArtigoJustificativa, CodigoPenalGrupo, Flags, HistoricoRequest, HistoricoResponse, PreencherRequest, PreencherResponse } from "@/lib/types";
 import { buildBo, emptyForm, formatArt, type BoForm, type BoFormato } from "@/lib/bo";
 import { REGISTRIES, SIGLA, useRegistry, type Item, type RegKey } from "@/lib/registries";
 import { useActiveCity } from "@/lib/city";
@@ -38,6 +38,8 @@ function Field({ label, children, className }: { label: string; children: ReactN
   );
 }
 
+const DESFECHO_NAO_INFORMADO = "Não informado";
+
 const DESFECHOS = [
   "Capturado e conduzido à delegacia",
   "Rendeu-se e foi conduzido à delegacia",
@@ -59,7 +61,7 @@ const FLAGS = [
 const TEXTO_PRE_ESCRITO = "Guarnição COE, Viatura Modelo Hilux 94003, encarregado(a) Sub-Tenente Rita Nascimento e R2 Cabo Bela Vasconcelos. Denuncia de furto qualificado na Av. 23 de Maio próximo a Praça da Sé, ouve flagrante, Suspeito Fugiu em um Uno cor Preta placa ABC1234, Durante longo acompanhamento, capotou e fugiu a pé, os suspeitos Luna Devil RG 149 e Barbie Vasconcelos RG 209 foram capturados e algemados. Apreendemos 2 lockpicks e 1 pistola Glock 18c.";
 
 const DEFAULT_FLAGS: Flags = {
-  ordem_parada_desobedecida: true, fuga_veiculo: true, direcao_perigosa: false, colisoes: false,
+  ordem_parada_desobedecida: false, fuga_veiculo: false, direcao_perigosa: false, colisoes: false,
   capotou: false, fuga_a_pe: false, resistencia: false, disparos: false,
 };
 
@@ -79,7 +81,11 @@ export default function BoBuilder() {
   const [artSel, setArtSel] = useState<string[]>([]);
   const [flags, setFlags] = useState<Flags>(DEFAULT_FLAGS);
   const [tipoVeiculo, setTipoVeiculo] = useState("");
-  const [desfecho, setDesfecho] = useState(DESFECHOS[0]);
+  const [desfecho, setDesfecho] = useState(DESFECHO_NAO_INFORMADO);
+  const [articleReview, setArticleReview] = useState<{
+    status: "idle" | "revisada" | "sem_artigos" | "indisponivel";
+    details: ArtigoJustificativa[];
+  }>({ status: "idle", details: [] });
   const [fatosLivres, setFatosLivres] = useState("");
   const [relato, setRelato] = useState("");
   const [formato, setFormato] = useState<BoFormato>("discord");
@@ -99,6 +105,7 @@ export default function BoBuilder() {
     const previous = previousCityId.current;
     if (previous && activePenalGroupId && previous !== activePenalGroupId) {
       setArtSel([]);
+      setArticleReview({ status: "idle", details: [] });
       setForm((current) => ({
         ...current,
         viaturaId: "",
@@ -194,7 +201,7 @@ export default function BoBuilder() {
         local_denuncia: form.local,
         tipo_veiculo: tipoVeiculo || (veic ? [veic.modelo, veic.cor].filter(Boolean).join(" ") : ""),
         envolvidos: envolvidos.map((e) => `${e.nome} RG: ${e.rg}`).join("; "),
-        desfecho,
+        desfecho: desfecho === DESFECHO_NAO_INFORMADO ? "" : desfecho,
         materiais: matLinhas.join("; "),
         artigos: selecionados.map((a) => `${formatArt(a.art)} ${a.crime}`),
         fatos_livres: fatosLivres,
@@ -207,6 +214,7 @@ export default function BoBuilder() {
 
   const preencher = useMutation({
     mutationFn: () => apiPost<PreencherResponse>("/bo/preencher", { relato, grupo_id: activePenalGroupId } satisfies PreencherRequest),
+    onMutate: () => setArticleReview({ status: "idle", details: [] }),
     onSuccess: (r) => {
       ALL_REGS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       setForm((f) => ({
@@ -226,12 +234,19 @@ export default function BoBuilder() {
         materiais: r.materiais.length ? r.materiais.map((m) => ({ materialId: m.material_id, qtd: m.qtd })) : f.materiais,
         historico: r.historico || f.historico,
       }));
-      if (r.artigos.length) setArtSel(r.artigos);
+      // A nova análise substitui a seleção anterior, inclusive quando nenhum artigo foi confirmado.
+      setArtSel(r.artigos);
+      setArticleReview({ status: r.revisao_penal, details: r.artigos_justificativas ?? [] });
       setFlags(r.flags);
-      if (r.tipo_veiculo) setTipoVeiculo(r.tipo_veiculo);
-      if (r.desfecho) setDesfecho(r.desfecho);
+      setTipoVeiculo(r.tipo_veiculo || "");
+      setDesfecho(r.desfecho || DESFECHO_NAO_INFORMADO);
       setFatosLivres(relato);
-      toast.success("B.O preenchido pela IA! Revise os campos.");
+      toast.success("B.O preenchido pela IA. Revise os campos antes de finalizar.");
+      if (r.revisao_penal === "indisponivel") {
+        toast.warning("A segunda revisão dos artigos não ficou disponível. Nenhum artigo foi selecionado automaticamente.");
+      } else if (r.revisao_penal === "revisada" && !r.artigos.length) {
+        toast.info("A revisão não confirmou artigos penais para este relato.");
+      }
       if (r.criados.length) toast.info(`Cadastrados automaticamente: ${r.criados.join(", ")}`);
     },
     onError: (e) => toast.error(errorMessage(e, "Não foi possível preencher o B.O. Tente novamente.")),
@@ -250,7 +265,22 @@ export default function BoBuilder() {
 
   const copiar = async () => {
     try {
-      await navigator.clipboard.writeText(boText);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard API indisponível");
+        await navigator.clipboard.writeText(boText);
+      } catch {
+        // Fallback para navegadores ou contextos sem Clipboard API.
+        const temporary = document.createElement("textarea");
+        temporary.value = boText;
+        temporary.setAttribute("readonly", "");
+        temporary.style.position = "fixed";
+        temporary.style.left = "-9999px";
+        document.body.appendChild(temporary);
+        temporary.select();
+        const copied = document.execCommand("copy");
+        temporary.remove();
+        if (!copied) throw new Error("O navegador recusou a cópia");
+      }
       toast.success("B.O copiado para a área de transferência!");
       await registrarLogBo("copiado");
     } catch {
@@ -259,13 +289,22 @@ export default function BoBuilder() {
   };
 
   const baixar = () => {
-    const blob = new Blob([boText], { type: "text/plain;charset=utf-8" });
+    // Mantém o object URL ativo durante o início da transferência; revogar logo após click
+    // pode interromper o download em alguns navegadores.
+    const blob = new Blob(["\uFEFF", boText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
+    const safePrefix = (vtr?.prefixo || "viatura").replace(/[^a-z0-9_-]/gi, "_");
+    const safeDate = (data || "sem-data").replace(/[^a-z0-9_-]/gi, "_");
     a.href = url;
-    a.download = `BO_${vtr?.prefixo || "viatura"}_${data.replaceAll("/", "-")}.txt`;
+    a.download = `BO_${safePrefix}_${safeDate}.txt`;
+    a.style.position = "fixed";
+    a.style.left = "-9999px";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast.success("Download do B.O iniciado.");
     void registrarLogBo("baixado");
   };
 
@@ -276,7 +315,8 @@ export default function BoBuilder() {
     setTipoVeiculo("");
     setRelato("");
     setFlags(DEFAULT_FLAGS);
-    setDesfecho(DESFECHOS[0]);
+    setDesfecho(DESFECHO_NAO_INFORMADO);
+    setArticleReview({ status: "idle", details: [] });
     qc.invalidateQueries({ queryKey: ["agora"] });
     toast("Formulário limpo");
   };
@@ -319,9 +359,43 @@ export default function BoBuilder() {
             className={preencher.isPending ? "animate-beacon" : ""}
           >
             <Sparkles className="size-4" />
-            {preencher.isPending ? "Preenchendo B.O…" : "Preencher B.O com IA"}
+            {preencher.isPending ? "Analisando relato e revisando artigos…" : "Preencher B.O com IA"}
           </Button>
-          <p className="text-xs text-slate-500">A IA confere os artigos com as regras da cidade ativa; essa análise pode levar um pouco mais de tempo. Suspeitos, veículos, materiais, policiais e tipos não cadastrados serão cadastrados automaticamente.</p>
+          <p className="text-xs text-slate-500">A IA analisa os fatos, compara os artigos com o código penal da cidade ativa e faz uma segunda revisão antes de selecioná-los. O processo pode levar um pouco mais de tempo. Revise todos os campos; cadastros inexistentes podem ser criados automaticamente.</p>
+          {articleReview.status !== "idle" && (
+            <div
+              className={`rounded-lg border p-3 space-y-2 ${articleReview.status === "indisponivel" ? "border-amber-500/40 bg-amber-950/20" : "border-emerald-500/30 bg-emerald-950/15"}`}
+              role="status"
+              data-testid="ia-penal-review"
+            >
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                {articleReview.status === "indisponivel" ? (
+                  <><AlertTriangle className="size-4 text-amber-400" /> Revisão adicional indisponível</>
+                ) : articleReview.status === "sem_artigos" ? (
+                  <><CheckCircle2 className="size-4 text-emerald-400" /> Nenhum artigo sugerido</>
+                ) : (
+                  <><CheckCircle2 className="size-4 text-emerald-400" /> Conferência dos artigos concluída</>
+                )}
+              </div>
+              {articleReview.status === "indisponivel" ? (
+                <p className="text-xs text-slate-300">Nenhum artigo foi marcado automaticamente porque a segunda conferência não foi concluída. Confira o relato e selecione manualmente os artigos adequados.</p>
+              ) : articleReview.details.length ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-400">Artigos mantidos após a revisão. Confira se correspondem aos fatos e às regras do servidor:</p>
+                  {articleReview.details.map((item) => (
+                    <div key={item.art} className="rounded-md bg-slate-950/50 px-3 py-2">
+                      <p className="text-xs font-semibold text-amber-300">Art. {item.art} — {item.crime}</p>
+                      <p className="mt-1 text-xs text-slate-300">{item.justificativa}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : articleReview.status === "sem_artigos" ? (
+                <p className="text-xs text-slate-300">A primeira análise não identificou um artigo que pudesse ser sugerido com os fatos informados. Nenhum artigo anterior foi mantido; confira e faça a seleção manual quando necessário.</p>
+              ) : (
+                <p className="text-xs text-slate-300">A segunda revisão não confirmou nenhum dos artigos inicialmente sugeridos. Nenhum artigo foi marcado automaticamente; confira o relato e selecione manualmente se necessário.</p>
+              )}
+            </div>
+          )}
         </section>
 
         <Section n="01" title="Guarnição & Equipe">
@@ -464,7 +538,7 @@ export default function BoBuilder() {
               <Select value={desfecho} onValueChange={(v: string) => setDesfecho(v)}>
                 <SelectTrigger className="w-full" data-testid="ia-desfecho-select"><SelectValue>{(v) => v as string}</SelectValue></SelectTrigger>
                 <SelectContent>
-                  {[...new Set([...DESFECHOS, desfecho])].map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                  {[...new Set([DESFECHO_NAO_INFORMADO, ...DESFECHOS, desfecho])].map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
